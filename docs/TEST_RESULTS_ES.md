@@ -9,3 +9,5 @@
 ### v0.6.0
 
 164 pruebas locales aprobadas (145 anteriores + 19 nuevas). Se validó la reconstrucción por bloques TMSH, el TXT de cambios controlados y el bloqueo de pools con dependencias. La captura SSH se simuló con mocks: **no se ha validado contra un BIG-IP real** ni se ha probado recuperación real en TMOS.
+
+- Procedimiento compacto por IPs: pruebas sintéticas con 50 IPs y 15 miembros; solo referencias NOT RUN, sin autorizaciones inferidas.

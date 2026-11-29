@@ -208,3 +208,52 @@ El HTML abre en **Focused View** (un solo Wide IP), con 25 elementos por página
 4. Genera el plan TXT con `--approval-file .\Approved_Changes.txt --procedure-txt .\Cleanup_Procedure.txt`.
 
 Los comandos `NOT RUN` son referencias que requieren validación de sintaxis, dependencias, equipo y respaldo. El estado `CAPTURED - VERIFY TMSH SYNTAX` no garantiza una recuperación exacta. El proyecto no borra ni modifica configuraciones. Los respaldos originales pueden contener credenciales; no subirlos a repositorios públicos.
+
+
+### v0.6.0 — IPs a retirar: candidatos y procedimiento compacto (READ ONLY)
+
+Envía un TXT/CSV/XLSX con **una IP por línea** (opcional `IP:puerto` o `IP%route_domain:puerto`).
+La lista **no es aprobación**. F5AuditDNS correlaciona las IPs con GSLB Pool Members
+y genera un manifiesto `PENDING` y un procedimiento compacto agrupado por pool:
+
+```powershell
+f5auditdns analyze `
+  --from-raw ".\DNS_RAW" `
+  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
+  --ip-file ".\IPs_To_Delete.txt" `
+  --change-id "CHG-12345" `
+  --candidates-txt ".\Cleanup_Candidates.txt" `
+  --procedure-txt ".\Cleanup_Procedure_DRAFT.txt" `
+  -o ".\Cleanup_Impact.xlsx"
+```
+
+Los archivos TXT son **no ejecutables**. `Cleanup_Candidates.txt` contiene
+líneas `PENDING|MEMBER|tipo|pool|member|ticket` y `PENDING|POOL|tipo|pool||ticket`.
+Tras verificar las coincidencias, dependencias y el cambio, guarda una **copia**
+con solo las líneas autorizadas cambiadas explícitamente a `APPROVED`,
+y vuelve a generar el procedimiento:
+
+```powershell
+f5auditdns analyze `
+  --from-raw ".\DNS_RAW" `
+  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
+  --ip-file ".\IPs_To_Delete.txt" `
+  --approval-file ".\Cleanup_Approvals.txt" `
+  --compact-procedure `
+  --procedure-txt ".\Cleanup_Procedure_APPROVED.txt" `
+  -o ".\Cleanup_Reviewed.xlsx"
+```
+
+El TXT agrupa miembros por pool (sin repetir prechecks extensos), calcula miembros
+restantes y **solo propone borrar pools vacíos cuando hay aprobación separada,
+respaldo TMSH y sin dependencias estáticas o dinámicas inciertas**. Las IPs sin
+correspondencia quedan identificadas, y la falta de backup bloquea la propuesta.
+La restauración se genera primero por pool completo (si se borró), o por miembros
+para pools conservados, sin duplicar recreaciones. `NOT RUN` significa que ningún
+comando se ejecuta. Es indispensable confirmar configuración, sincronización,
+respuestas DNS y ventana autorizada en el BIG-IP real.
+
+También puede usarse `--file .\IPs_To_Delete.txt` en lugar de `--ip-file`;
+`--file` mantiene su función original de búsqueda y resaltado en Excel.
+
+**Protección del último miembro:** no se permite vaciar un pool vinculado a un Wide IP/Last Resort o con referencias dinámicas inciertas, aunque sus IPs estén aprobadas. Se bloquea el grupo de eliminación hasta resolver las dependencias mediante un procedimiento aparte.

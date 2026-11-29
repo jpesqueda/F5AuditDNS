@@ -41,3 +41,10 @@ Approved_Changes*.txt
 *TMSH_Backup*/
 gtm_*.txt
 !examples/tmsh_backup_SIMULATED/gtm_*.txt
+
+# Never commit live IP decommission/approval lists or compact change output
+IPs_To_Delete*.txt
+Cleanup_Candidates*.txt
+Cleanup_Approvals*.txt
+Cleanup_Procedure*.txt
+Cleanup_Reviewed*.xlsx

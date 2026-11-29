@@ -123,3 +123,5 @@ Initial separate F5AuditDNS prototype based on the philosophy (not the full LTM 
 - Add `--approval-file` and `--procedure-txt` to export a **non-executable** TXT procedure for selected pools and members: ticket, prechecks, dependencies, proposed change, postchecks, rollback and restore verification.
 - Block proposed pool deletion when any members remain unapproved or a Wide IP/Last Resort/dynamic dependency is present. Approval alone never bypasses safety gates.
 - Preserve existing `collect`, `analyze`, `diagram`, all worksheets, FreedIP and LTM evidence. No production data in tests or examples.
+
+- Added IP-based `--ip-file`, editable `--candidates-txt` PENDING approval manifest and `--compact-procedure` grouped cleanup plans (50 IPs / 15 members scenario). No IP-derived authorization, safe pool-empty simulation, rollback-aware phase ordering.
