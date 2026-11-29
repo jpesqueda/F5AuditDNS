@@ -206,11 +206,11 @@ Ninguna opción cambia Verdict ni Approval Status (PENDING).
         }[name], formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog={"validate": validate_examples, "collect": collect_examples,
                     "analyze": analyze_examples, "backup-tmsh": r"""Examples / Ejemplos:
-  f5auditdns backup-tmsh -ho dns01.example.test -u auditor -o .\DNS_TMSH_Backup
+  f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o .\DNS_TMSH_Backup
 
-Requires OpenSSH, a trusted SSH host key and a read-only account. Stores potentially
-sensitive full TMSH settings locally, separate from the REST RAW snapshot.
-Requiere SSH seguro. El respaldo puede contener secretos: NO subir a GitHub.
+By default uses Netmiko (Windows friendly, no ssh.exe). SSH password is hidden
+at prompt or read from F5AUDITDNS_SSH_PASSWORD; host-key verification is strict
+unless --insecure-ssh is provided. Backups may contain secrets: NO subir a GitHub.
 """, "diagram": r"""Examples / Ejemplos:
   f5auditdns diagram --from-raw .\DNS_RAW -o .\GSLB_Map
   f5auditdns --diagram --raw .\DNS_RAW --ltm-raw-dir .\LTM_RAW
@@ -234,6 +234,13 @@ Genera JSON y HTML interactivo sin realizar cambios. Los estados son snapshots, 
             sub.add_argument("-u", "--user", required=True, help="SSH username / Usuario SSH")
             sub.add_argument("-o", "--out", required=True, help="New confidential backup directory / Carpeta nueva de respaldo")
             sub.add_argument("--ssh-timeout", type=int, default=120, help="Per-command SSH timeout in seconds / Timeout SSH")
+            sub.add_argument("--ssh-port", type=int, default=22, help="SSH TCP port (default 22) / Puerto SSH")
+            sub.add_argument("--ssh-backend", choices=("netmiko", "paramiko", "openssh"), default="netmiko",
+                             help="Netmiko (default, Windows), Paramiko or OpenSSH / Backend SSH")
+            sub.add_argument("--ssh-shell", choices=("auto", "bash", "tmsh"), default="auto",
+                             help="Remote BIG-IP login shell detection (default: auto) / Prompt de ingreso")
+            sub.add_argument("--insecure-ssh", action="store_true",
+                             help="Accept SSH host key WITHOUT verification (risk of impersonation) / No validar host key")
             sub.add_argument("--core-only", action="store_true", help="Skip optional GTM references / Omitir inventarios opcionales")
         if name == "collect":
             sub.add_argument("-o", "--save-raw", default=None,
@@ -335,8 +342,16 @@ def main(argv: list[str] | None = None) -> int:
             from .tmsh_backup import capture_tmsh_ssh
             if args.ssh_timeout <= 0:
                 raise ValueError("--ssh-timeout must be positive")
+            if args.insecure_ssh:
+                print("WARNING: SSH HOST KEY VERIFICATION DISABLED; server identity cannot be authenticated.", file=sys.stderr)
+            ssh_password = None
+            if args.ssh_backend in ("netmiko", "paramiko"):
+                ssh_password = os.environ.get("F5AUDITDNS_SSH_PASSWORD") or getpass.getpass("BIG-IP SSH password: ")
             dest = capture_tmsh_ssh(args.host, args.user, args.out, timeout=args.ssh_timeout,
-                                    include_optional=not args.core_only)
+                                    include_optional=not args.core_only,
+                                    backend=args.ssh_backend, password=ssh_password,
+                                    insecure_ssh=args.insecure_ssh, port=args.ssh_port,
+                                    ssh_shell=args.ssh_shell)
             print(f"Confidential read-only TMSH backup: {dest}")
             print("WARNING: all-properties may contain secrets. Never commit or share this directory.")
             return 0

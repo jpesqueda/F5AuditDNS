@@ -1,3 +1,9 @@
+## Windows Netmiko SSH backup validation — v0.6.1 (synthetic)
+
+- 194 automated pytest tests passed locally (previous 181 + 7 Paramiko + 6 Netmiko), using mocked SSH sessions; no live BIG-IP credentials, traffic or configurations.
+- Verified default Netmiko connection via `terminal_server` without persistent CLI changes; Bash/TMSH detection, `--ssh-shell` override, secure host keys by default, explicit `--insecure-ssh`, password prompt, connection close and failure handling.
+- PyPI publication and real TMOS version compatibility are **not** validated by local mocks.
+
 # F5AuditDNS v0.6.0 validation (synthetic data)
 
 - 164 pytest tests passed locally on Python 3.13 (145 prior + 19 rollback/change-plan regression tests).

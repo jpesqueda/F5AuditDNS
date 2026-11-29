@@ -174,7 +174,7 @@ def test_ssh_capture_uses_read_only_tmsh_lists_and_host_key(tmp_path):
     from unittest.mock import Mock
     result=Mock(returncode=0,stdout='gtm pool a /Common/P { enabled }\n',stderr='')
     with patch('f5auditdns.tmsh_backup.subprocess.run',return_value=result) as run:
-        dest=capture_tmsh_ssh('dns01.example.test','auditor',tmp_path/'backup',include_optional=False)
+        dest=capture_tmsh_ssh('dns01.example.test','auditor',tmp_path/'backup',include_optional=False,backend='openssh')
     assert (dest/'_tmsh_manifest.json').exists()
     assert run.call_count == 14
     for call in run.call_args_list:

@@ -202,7 +202,7 @@ El HTML abre en **Focused View** (un solo Wide IP), con 25 elementos por página
 
 ### Rollback TMSH y TXT de cambios (v0.6.0)
 
-1. Captura la configuración original con lectura SSH: `f5auditdns backup-tmsh -ho dns01.example.test -u auditor -o .\DNS_TMSH_Backup`.
+1. Captura la configuración original con lectura SSH: `f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o .\DNS_TMSH_Backup`.
 2. Completa el Excel con `--tmsh-backup-dir .\DNS_TMSH_Backup` durante `analyze`.
 3. Selecciona únicamente los cambios aprobados en `Approved_Changes.txt`, como `APPROVED|MEMBER|a|/Common/pool_app|/Common/GDL-F5:/Common/vs_app|CHG-12345`.
 4. Genera el plan TXT con `--approval-file .\Approved_Changes.txt --procedure-txt .\Cleanup_Procedure.txt`.
@@ -257,3 +257,21 @@ También puede usarse `--file .\IPs_To_Delete.txt` en lugar de `--ip-file`;
 `--file` mantiene su función original de búsqueda y resaltado en Excel.
 
 **Protección del último miembro:** no se permite vaciar un pool vinculado a un Wide IP/Last Resort o con referencias dinámicas inciertas, aunque sus IPs estén aprobadas. Se bloquea el grupo de eliminación hasta resolver las dependencias mediante un procedimiento aparte.
+
+
+### Windows y SecureCRT — `backup-tmsh` mediante Netmiko
+
+`backup-tmsh` usa **Netmiko** de forma predeterminada. No necesita `ssh.exe` ni depende de SecureCRT.
+La contraseña se solicita de forma oculta o puede facilitarse mediante la variable `F5AUDITDNS_SSH_PASSWORD` (no escribirla como argumento).
+
+```powershell
+f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o ".\DNS_TMSH_Backup"
+```
+
+**Advertencia:** `--insecure-ssh` desactiva por completo la validación de la identidad SSH del servidor; permite suplantación y posible exposición de contraseñas y configuración. Omitir el argumento exige claves de host confiables en el almacén SSH que utiliza Netmiko. SecureCRT tiene su propio almacén y Netmiko no lo importa automáticamente. `--ssh-port` cambia el puerto; `--ssh-backend openssh` conserva el modo anterior cuando `ssh.exe` esté disponible y siempre valida las claves del host.
+
+```powershell
+f5auditdns backup-tmsh -ho dns01.example.test -u auditor --ssh-port 22 -o ".\DNS_TMSH_Backup_Seguro"
+```
+
+Netmiko detecta Bash/TMSH automáticamente (o permite `--ssh-shell bash|tmsh`) y evita modificaciones de preferencias CLI. Opcionalmente se mantiene `--ssh-backend paramiko|openssh`. La captura es de **solo lectura**; todos los resultados `all-properties` pueden contener secretos y deben mantenerse en una carpeta local protegida. Verificar las entradas `FAILED`/`EMPTY OR UNRECOGNIZED` en `_tmsh_manifest.json` antes del cleanup.

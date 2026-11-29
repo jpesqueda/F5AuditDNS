@@ -206,7 +206,7 @@ La publicación a TestPyPI y PyPI se realiza **solo después** de revisar el có
 
 ## v0.6.0 — Recuperación TMSH y planes TXT
 
-Consulta read-only de las propiedades originales mediante `f5auditdns backup-tmsh -ho dns01.example.test -u auditor -o .\DNS_TMSH_Backup`.
+Consulta read-only de las propiedades originales mediante `f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o .\DNS_TMSH_Backup`. En Windows usa **Netmiko** por defecto, sin instalar OpenSSH; solicita la contraseña por consola oculta o usa `F5AUDITDNS_SSH_PASSWORD`. La verificación de la clave del host está habilitada por defecto; `--insecure-ssh` la desactiva expresamente y permite la suplantación del equipo (usar solo en redes autorizadas). SecureCRT funciona independientemente: no comparte sesiones o contraseñas con Python. Netmiko detecta el prompt Bash/TMSH; puedes indicar `--ssh-shell bash|tmsh`. Los motores `--ssh-backend paramiko|openssh` siguen disponibles.
 
 Después genera los comandos de rollback y el procedimiento de cambio:
 
