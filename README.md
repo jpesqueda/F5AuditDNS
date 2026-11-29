@@ -217,9 +217,11 @@ never executes delete, create, modify or restore operations.
 f5auditdns backup-tmsh -ho dns01.example.test -u auditor -o ".\DNS_TMSH_Backup"
 ```
 
-This command uses your local OpenSSH client, **requires a trusted SSH host key**,
-and runs read-only `tmsh list ... recursive all-properties` commands. Authentication
-uses SSH's own supported prompts/agent. TMSH output can contain secrets: protect
+This command uses **Python Netmiko** by default (no `ssh.exe` required),
+and runs read-only `tmsh list ... recursive all-properties` commands.
+It prompts securely for the SSH password. Use `--insecure-ssh` only when
+you explicitly accept skipping SSH host identity verification.
+TMSH output can contain secrets: protect
 the backup directory, never upload it to GitHub, PyPI, tickets or public chats.
 If SSH is unavailable, save unmodified `tmsh list` output to files such as
 `gtm_pool_a.txt`, `gtm_wideip_a.txt`, `gtm_server_all.txt` and
@@ -323,3 +325,14 @@ health, GSLB sync and authoritative DNS must be verified independently.
 **Fail-closed:** Removing the last member is withheld when a Wide IP/Last Resort references that pool or dynamic coverage is uncertain; an approved pool delete never overrides this gate.
 
 **Topology safety:** A missing/failed GTM Topology inventory or any unreviewed Topology/iRule/distributed-application record blocks last-member emptying and pool deletion.
+
+
+### Windows-compatible TMSH SSH capture (Netmiko)
+
+`backup-tmsh` uses Python Netmiko by default, not the external `ssh` executable; SecureCRT is not required and its saved sessions are not imported. The password is entered via a hidden prompt or read from `F5AUDITDNS_SSH_PASSWORD`. The host key is verified by default against trusted host keys. To **explicitly skip** server identity verification (unsafe, permits MITM attacks), add `--insecure-ssh`:
+
+```powershell
+f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o ".\DNS_TMSH_Backup"
+```
+
+Netmiko uses a read-only generic SSH driver that does not modify CLI settings. Bash/TMSH shell auto-detection can be overridden using `--ssh-shell bash|tmsh`. Alternative backends `--ssh-backend paramiko|openssh` remain supported. Use a unique backup folder; protected captures may contain sensitive credentials. The legacy `--ssh-backend openssh` option requires system OpenSSH and keeps strict host checking.

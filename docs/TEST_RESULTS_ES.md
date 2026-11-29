@@ -1,3 +1,9 @@
+## Validación SSH de Netmiko en Windows — v0.6.1 (datos ficticios)
+
+- 194 pruebas pytest aprobadas localmente (181 anteriores + 7 Paramiko + 6 Netmiko). Conexiones SSH simuladas, sin ejecutar nada en BIG-IP.
+- Comprobada detección de Bash/TMSH, `--ssh-shell`, validación estricta de claves SSH por defecto y bypass explícito con `--insecure-ssh`, contraseña oculta y desconexión.
+- Pendiente validación real de TMOS y publicación separada en PyPI.
+
 # F5AuditDNS v0.5.4 — Resumen de pruebas
 
 - **145 pruebas de pytest aprobadas localmente**, incluidas las 136 de la v0.5.3.

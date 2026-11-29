@@ -1,3 +1,10 @@
+## En desarrollo — v0.6.1 Compatibilidad SSH con Windows (Netmiko predeterminado)
+
+- `backup-tmsh` usa Netmiko por defecto, sin OpenSSH ni cambios en preferencias CLI de BIG-IP. Contraseña oculta o variable `F5AUDITDNS_SSH_PASSWORD`.
+- `--insecure-ssh` deshabilita expresamente la validación de la clave del servidor (riesgo de suplantación); validación segura sigue siendo la opción predeterminada.
+- `--ssh-port`, `--ssh-shell {auto,bash,tmsh}` y `--ssh-backend {netmiko,paramiko,openssh}`. Paramiko y OpenSSH quedan como alternativas; Netmiko detecta Bash/TMSH.
+- Conexión SSH de solo lectura, sin ejecutar cambios en F5.
+
 # Registro de cambios
 
 ## [0.5.4] — 24 noviembre 2026 (en desarrollo; pendiente de CI y PyPI)
