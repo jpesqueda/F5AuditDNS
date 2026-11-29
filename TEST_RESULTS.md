@@ -8,3 +8,5 @@
 - **No configuration changes, deletion or publication to PyPI occurred during testing.**
 
 - IP-driven cleanup compact plan: 15 synthetic regressions, 50 IP / 15 member fixtures. Manual authorization and pool dependencies remain enforced.
+
+- 181 pytest cases passed locally after additional Topology/dynamic-reference safety gates.

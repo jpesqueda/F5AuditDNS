@@ -22,6 +22,8 @@ TM=ROOT/'examples'/'tmsh_backup_SIMULATED'
 
 def populated():
     audit=Audit()
+    audit.collection_health = [{'Dataset': k, 'Status': 'OK'}
+                               for k in ('gtm_rule', 'gtm_topology', 'gtm_distributed_app')]
     # 15 matching members spread across 3 pools; 35 unmatched IPs.
     groups=(('POOL_A',5,5,''),('POOL_B',8,6,''),('POOL_C',4,4,'A /Common/legacy.example.test [DIRECT]'))
     ips=[]
@@ -212,3 +214,24 @@ def test_cli_file_alias_generates_compact_candidates_and_blocks_path_collision(t
     args[args.index(str(target),args.index('--procedure-txt'))]=str(tmp_path/'p.txt')
     assert main(args)==0
     assert target.exists()
+
+
+
+def test_unknown_topology_blocks_last_member_and_pool_delete(tmp_path):
+    a,ips=populated()
+    a.collection_health = [x for x in a.collection_health if x['Dataset'] != 'gtm_topology']
+    c=build_ip_candidates(a,ips)
+    assert c.dynamic_reference_uncertain
+    output=write_compact_change_plan(a,tmp_path/'plan.txt',c,approvals_for(c)).read_text(encoding='utf-8')
+    assert 'TOPOLOGY / DYNAMIC OR INCOMPLETE DEPENDENCY COVERAGE' in output
+    assert 'NOT RUN: tmsh delete gtm pool a /Common/POOL_A' not in output
+    assert 'NOT RUN: tmsh modify gtm pool a /Common/POOL_A members delete' not in output
+
+
+def test_existing_topology_records_require_manual_review(tmp_path):
+    a,ips=populated()
+    a.auxiliary.append({'Dataset':'gtm_topology','Object':'/Common/topology1'})
+    c=build_ip_candidates(a,ips)
+    assert c.dynamic_reference_uncertain
+    contents=write_candidate_manifest(c,tmp_path/'draft.txt').read_text(encoding='utf-8')
+    assert 'Topology/iRules or incomplete dynamic reference coverage' in contents

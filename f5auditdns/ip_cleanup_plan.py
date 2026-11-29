@@ -30,6 +30,7 @@ class CandidateSet:
     # A pool qualifies for the draft only when ALL members are identified,
     # inventory is complete, and at least one member matched.
     empty_pool_candidates: set[tuple[str, str]]
+    dynamic_reference_uncertain: bool
 
 
 def _mkey(row: dict) -> tuple[str, str, str]:
@@ -42,6 +43,22 @@ def _pkey(row: dict) -> tuple[str, str]:
 
 def _valid_destination(row: dict) -> bool:
     return bool(row.get('Destination IP')) and row.get('Mapping') == 'MATCHED'
+
+
+def _dynamic_reference_uncertain(audit: 'Audit') -> bool:
+    """Require all optional dynamic catalogs and manual review when records exist.
+
+    Topology records are not always represented by direct Wide IP->Pool links.
+    Marking them as fully covered without checking their meaning risks an
+    unsafe empty-pool deletion. Prefer a conservative manual review gate.
+    """
+    required = ('gtm_rule', 'gtm_topology', 'gtm_distributed_app')
+    statuses = {str(x.get('Dataset')): x.get('Status') for x in audit.collection_health}
+    if any(statuses.get(key) != 'OK' for key in required):
+        return True
+    if any(x.get('Dataset') in required for x in audit.auxiliary):
+        return True
+    return False
 
 
 def build_ip_candidates(audit: 'Audit', ips: list[FreedIPRecord]) -> CandidateSet:
@@ -97,15 +114,16 @@ def build_ip_candidates(audit: 'Audit', ips: list[FreedIPRecord]) -> CandidateSe
         if isinstance(n, int) and n > 0 and n == len(group) and all(_mkey(m) in selected for m in group):
             empty.add(key)
     unmatched = [ip.endpoint for ip in ips if (ip.ip, ip.port, ip.route_domain) not in matched_records]
-    return CandidateSet(ips, selected, pools, unmatched, flags, empty)
+    return CandidateSet(ips, selected, pools, unmatched, flags, empty,
+                        _dynamic_reference_uncertain(audit))
 
 
 def _explanation(pool: dict, key: tuple[str, str], candidates: CandidateSet) -> str:
     remarks = []
     if pool.get('Wide IP Reference'):
         remarks.append('BLOCKED: Wide IP / Last Resort reference')
-    if pool.get('Reference Confidence') != 'NO STATIC REFS IN COMPLETE SNAPSHOT':
-        remarks.append('BLOCKED: dynamic or incomplete reference coverage')
+    if candidates.dynamic_reference_uncertain or pool.get('Reference Confidence') != 'NO STATIC REFS IN COMPLETE SNAPSHOT':
+        remarks.append('BLOCKED: Topology/iRules or incomplete dynamic reference coverage')
     if pool.get('Rollback Status') != 'CAPTURED - VERIFY TMSH SYNTAX':
         remarks.append('BLOCKED: TMSH rollback missing/unvalidated')
     return '; '.join(remarks) or 'EMPTY CANDIDATE ONLY - requires separate pool approval and live checks'
@@ -252,7 +270,8 @@ def write_compact_change_plan(audit: 'Audit', target: str | Path, candidates: Ca
         # No automatic unlink workflow is implied by an IP list.
         if inventory_ok and pool_count > 0 and len(eligible) == pool_count and p and (
                 p.get('Wide IP Reference') or
-                p.get('Reference Confidence') != 'NO STATIC REFS IN COMPLETE SNAPSHOT'):
+                p.get('Reference Confidence') != 'NO STATIC REFS IN COMPLETE SNAPSHOT' or
+                candidates.dynamic_reference_uncertain):
             why.append('LAST-MEMBER REMOVAL BLOCKED: pool is referenced by a Wide IP/Last Resort '
                        'or dynamic dependency coverage is uncertain')
             eligible = []
@@ -278,8 +297,8 @@ def write_compact_change_plan(audit: 'Audit', target: str | Path, candidates: Ca
             reasons.append(f'REMAINING MEMBERS AFTER APPROVED REMOVALS: {remaining}')
         if p.get('Wide IP Reference'):
             reasons.append('WIDE IP / LAST RESORT REFERENCE EXISTS')
-        if p.get('Reference Confidence') != 'NO STATIC REFS IN COMPLETE SNAPSHOT':
-            reasons.append('DYNAMIC OR INCOMPLETE DEPENDENCY COVERAGE')
+        if p.get('Reference Confidence') != 'NO STATIC REFS IN COMPLETE SNAPSHOT' or candidates.dynamic_reference_uncertain:
+            reasons.append('TOPOLOGY / DYNAMIC OR INCOMPLETE DEPENDENCY COVERAGE')
         if p.get('Rollback Status') != 'CAPTURED - VERIFY TMSH SYNTAX':
             reasons.append('POOL ROLLBACK NOT CAPTURED')
         if reasons:

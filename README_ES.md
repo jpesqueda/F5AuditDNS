@@ -275,3 +275,5 @@ También puede usarse `--file .\IPs_To_Delete.txt` en lugar de `--ip-file`;
 `--file` mantiene su función original de búsqueda y resaltado en Excel.
 
 **Protección adicional:** se bloquea quitar el último miembro de un pool referenciado por Wide IP/Last Resort o con cobertura dinámica incierta, aunque tenga aprobación.
+
+**Seguridad Topology:** Si faltan registros GTM Topology o existen Topology/iRules/aplicaciones distribuidas no verificadas, se bloquea vaciar pools y proponer su eliminación.

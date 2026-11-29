@@ -321,3 +321,5 @@ health, GSLB sync and authoritative DNS must be verified independently.
 `--file` may be used instead of `--ip-file` while retaining highlighting.
 
 **Fail-closed:** Removing the last member is withheld when a Wide IP/Last Resort references that pool or dynamic coverage is uncertain; an approved pool delete never overrides this gate.
+
+**Topology safety:** A missing/failed GTM Topology inventory or any unreviewed Topology/iRule/distributed-application record blocks last-member emptying and pool deletion.
