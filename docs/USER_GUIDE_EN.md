@@ -228,3 +228,48 @@ The diagram opens in **Focused View** (one Wide IP at a time), with 25-item pagi
 4. Add `--approval-file .\Approved_Changes.txt --procedure-txt .\Cleanup_Procedure.txt` to generate a **non-executable** change procedure.
 
 `CAPTURED - VERIFY TMSH SYNTAX` indicates a captured object definition, not a successful restoration test. Do not rely on the generated commands as exact without verifying syntax, non-default and inherited settings, object ownership, dependencies, sync group and platform version. Pool removal remains blocked when known dependencies or unapproved members exist. Original TMSH files are confidential; never commit or share them.
+
+
+### v0.6.0 — IP-driven compact cleanup procedure (READ ONLY)
+
+Supply a TXT/CSV/XLSX containing one IP per line (optionally `IP:port` or
+`IP%route_domain:port`). IP matches are **evidence, never approval**.
+Generate a reviewable PENDING manifest and a concise phase-based plan:
+
+```powershell
+f5auditdns analyze `
+  --from-raw ".\DNS_RAW" `
+  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
+  --ip-file ".\IPs_To_Delete.txt" `
+  --change-id "CHG-12345" `
+  --candidates-txt ".\Cleanup_Candidates.txt" `
+  --procedure-txt ".\Cleanup_Procedure_DRAFT.txt" `
+  -o ".\Cleanup_Impact.xlsx"
+```
+
+The candidates TXT contains parseable `PENDING|MEMBER|rr|pool|member|ticket`
+and `PENDING|POOL|rr|pool||ticket` lines plus comment-only evidence. Review
+each named target, save a **separate approved copy**, and explicitly change only
+authorized PENDING lines to APPROVED. Rebuild the compact procedure:
+
+```powershell
+f5auditdns analyze `
+  --from-raw ".\DNS_RAW" `
+  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
+  --ip-file ".\IPs_To_Delete.txt" `
+  --approval-file ".\Cleanup_Approvals.txt" `
+  --compact-procedure `
+  --procedure-txt ".\Cleanup_Procedure_APPROVED.txt" `
+  -o ".\Cleanup_Reviewed.xlsx"
+```
+
+The plan groups approved member removals by pool; computes original, removed
+and remaining members; identifies empty pools; blocks unapproved pools, missing
+TMSH rollback, Wide IP/Last Resort references and uncertain dynamic coverage.
+It proposes whole-pool restore for pools removed, member-level restore otherwise,
+and never duplicates the restoration. Unmatched input IPs remain visible.
+All configuration commands carry `NOT RUN`; actual BIG-IP configuration,
+health, GSLB sync and authoritative DNS must be verified independently.
+`--file` may be used instead of `--ip-file` while retaining highlighting.
+
+**Last member protection:** An approved IP match does not permit emptying a pool still referenced by Wide IP/Last Resort, or whose dynamic references are uncertain. The entire group remains blocked until dependencies are separately reviewed and handled.

@@ -6,3 +6,7 @@
 - Sensitive and missing backups are not exported as full recreate commands; SHA256 manifests detect modified backups.
 - TMSH SSH capture tests use mocks only. Actual BIG-IP SSH, TMOS 17.5.1.11 syntax and operational restore validation are **not** covered by local automated tests.
 - **No configuration changes, deletion or publication to PyPI occurred during testing.**
+
+- IP-driven cleanup compact plan: 15 synthetic regressions, 50 IP / 15 member fixtures. Manual authorization and pool dependencies remain enforced.
+
+- 181 pytest cases passed locally after additional Topology/dynamic-reference safety gates.

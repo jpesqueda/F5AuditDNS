@@ -102,6 +102,7 @@ Analyze the snapshot (offline):
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --ltm-coverage-complete -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --file .\freed_ips.txt -o Cleanup.xlsx
+  f5auditdns analyze --from-raw .\raw_dns --ip-file .\IPs_To_Delete.txt --candidates-txt .\Candidates.txt --procedure-txt .\Plan.txt -o Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --virtual-server vs_app -o Highlighted.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --file .\freed_ips.txt -o Highlighted_And_Simulated.xlsx
   f5auditdns analyze --from-raw .\examples\raw_simulado -o DNS_Audit.xlsx
@@ -144,6 +145,7 @@ and the final output prints an analyze command you can copy and paste.
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --ltm-coverage-complete -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --file .\freed_ips.txt -o Cleanup.xlsx
+  f5auditdns analyze --from-raw .\raw_dns --ip-file .\IPs_To_Delete.txt --candidates-txt .\Candidates.txt --procedure-txt .\Plan.txt -o Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --virtual-server vs_app -o Highlighted.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --file .\freed_ips.txt -o Highlighted_And_Simulated.xlsx
   f5auditdns analyze --from-raw .\examples\raw_simulado -o DNS_Audit.xlsx
@@ -267,6 +269,14 @@ Genera JSON y HTML interactivo sin realizar cambios. Los estados son snapshots, 
                              help="Explicit approved MEMBER/POOL rows with ticket; no execution / Lista de aprobaciones")
             sub.add_argument("--procedure-txt", metavar="TXT",
                              help="Write non-executable cleanup procedure TXT / Procedimiento TXT con prechecks y rollback")
+            sub.add_argument("--ip-file", "--cleanup-ips", metavar="TXT",
+                             help="Explicit TXT/CSV/XLSX list of candidate IP endpoints / Lista de IPs a evaluar")
+            sub.add_argument("--candidates-txt", metavar="TXT",
+                             help="Write a PENDING, operator-editable approval manifest from IP matches / Candidatos PENDING")
+            sub.add_argument("--compact-procedure", action="store_true",
+                             help="Group approved member removals by pool, show empty-pool gates and compact rollback / TXT compacto")
+            sub.add_argument("--change-id", default="CHG-REPLACE", metavar="ID",
+                             help="Draft change ID (never grants approval) / Ticket de referencia")
             sub.add_argument("--max-snapshot-gap-hours", type=float, default=48, metavar="HOURS",
                              help="Max DNS/LTM age gap (48h) / Diferencia máxima RAW DNS/LTM (48h)")
             sub.add_argument("-o", "--out", default="F5_DNS_Audit.xlsx", help="Output XLSX or CSV directory / Excel o directorio CSV de salida")
@@ -444,7 +454,11 @@ def main(argv: list[str] | None = None) -> int:
         # only; valid IP or IP:port[%RD] entries also feed the existing FreedIP
         # impact simulator. All results are REVIEW/PENDING, never approvals.
         # --search-only restores the previous highlight-only --file behavior.
+        if args.search_only and (args.ip_file or args.candidates_txt):
+            raise ValueError("--search-only is incompatible with --ip-file/--candidates-txt")
         evidence_files = ([args.freed_ip_file] if args.freed_ip_file else [])
+        if args.ip_file:
+            evidence_files.append(args.ip_file)
         if not args.search_only:
             evidence_files += args.file
         found_ip_evidence = {}
@@ -468,7 +482,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"TMSH backup indexed: {len(backup.blocks)} objects. Rollback requires manual TMOS validation.")
         if args.approval_file and not args.procedure_txt:
             raise ValueError("--approval-file requires --procedure-txt")
-        if args.procedure_txt:
+        if args.compact_procedure and not args.procedure_txt:
+            raise ValueError("--compact-procedure requires --procedure-txt")
+        if args.ip_file and not freed_ips:
+            raise ValueError("No valid IPs in --ip-file")
+        if args.candidates_txt and args.procedure_txt and (
+                Path(args.candidates_txt).resolve() == Path(args.procedure_txt).resolve()):
+            raise ValueError("--candidates-txt and --procedure-txt must use different paths")
+        compact = args.compact_procedure or bool(args.candidates_txt or args.ip_file)
+        if args.candidates_txt or compact:
+            from .ip_cleanup_plan import build_ip_candidates, write_candidate_manifest, write_compact_change_plan
+            candidates = build_ip_candidates(audit, freed_ips)
+            if args.candidates_txt:
+                pending = write_candidate_manifest(candidates, args.candidates_txt,
+                                                   ticket=args.change_id,
+                                                   hostname=str(snapshot.meta.get('host') or ''))
+                print(f"PENDING IP-based approval candidates TXT: {pending}")
+            if compact and args.procedure_txt:
+                from .change_plan import parse_approvals
+                selections = parse_approvals(args.approval_file) if args.approval_file else None
+                procedure = write_compact_change_plan(
+                    audit, args.procedure_txt, candidates, selections,
+                    hostname=str(snapshot.meta.get('host') or ''),
+                    collected_at=str(snapshot.meta.get('collected_at') or ''))
+                print(f"COMPACT READ-ONLY procedure: {procedure} (all commands NOT RUN)")
+        if args.procedure_txt and not compact:
             from .change_plan import parse_approvals, write_change_plan
             selections = parse_approvals(args.approval_file) if args.approval_file else None
             out_txt = write_change_plan(audit, args.procedure_txt, selections,

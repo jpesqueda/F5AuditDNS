@@ -276,3 +276,50 @@ de ticket. `--procedure-txt` crea un TXT con respaldo, prechecks, revisión de
 referencias, comandos propuestos, postchecks y rollback. Un pool con miembros
 no aprobados, Wide IP o Last Resort sigue `BLOCKED` aunque se incluya la palabra
 `APPROVED`. F5AuditDNS **nunca ejecuta** comandos de cambio.
+
+
+### v0.6.0 — IP-driven compact cleanup procedure (READ ONLY)
+
+Supply a TXT/CSV/XLSX containing one IP per line (optionally `IP:port` or
+`IP%route_domain:port`). IP matches are **evidence, never approval**.
+Generate a reviewable PENDING manifest and a concise phase-based plan:
+
+```powershell
+f5auditdns analyze `
+  --from-raw ".\DNS_RAW" `
+  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
+  --ip-file ".\IPs_To_Delete.txt" `
+  --change-id "CHG-12345" `
+  --candidates-txt ".\Cleanup_Candidates.txt" `
+  --procedure-txt ".\Cleanup_Procedure_DRAFT.txt" `
+  -o ".\Cleanup_Impact.xlsx"
+```
+
+The candidates TXT contains parseable `PENDING|MEMBER|rr|pool|member|ticket`
+and `PENDING|POOL|rr|pool||ticket` lines plus comment-only evidence. Review
+each named target, save a **separate approved copy**, and explicitly change only
+authorized PENDING lines to APPROVED. Rebuild the compact procedure:
+
+```powershell
+f5auditdns analyze `
+  --from-raw ".\DNS_RAW" `
+  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
+  --ip-file ".\IPs_To_Delete.txt" `
+  --approval-file ".\Cleanup_Approvals.txt" `
+  --compact-procedure `
+  --procedure-txt ".\Cleanup_Procedure_APPROVED.txt" `
+  -o ".\Cleanup_Reviewed.xlsx"
+```
+
+The plan groups approved member removals by pool; computes original, removed
+and remaining members; identifies empty pools; blocks unapproved pools, missing
+TMSH rollback, Wide IP/Last Resort references and uncertain dynamic coverage.
+It proposes whole-pool restore for pools removed, member-level restore otherwise,
+and never duplicates the restoration. Unmatched input IPs remain visible.
+All configuration commands carry `NOT RUN`; actual BIG-IP configuration,
+health, GSLB sync and authoritative DNS must be verified independently.
+`--file` may be used instead of `--ip-file` while retaining highlighting.
+
+**Fail-closed:** Removing the last member is withheld when a Wide IP/Last Resort references that pool or dynamic coverage is uncertain; an approved pool delete never overrides this gate.
+
+**Topology safety:** A missing/failed GTM Topology inventory or any unreviewed Topology/iRule/distributed-application record blocks last-member emptying and pool deletion.
