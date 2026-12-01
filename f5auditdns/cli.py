@@ -460,7 +460,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  LTM {inv.host} | {len(inv.virtuals)} VS | {inv.directory}")
             for warning in ltm_scan.warnings:
                 print(f"  WARNING: {warning}")
-        search_terms = load_search_terms(args.virtual_server, args.object, args.file)
+        # A DECO IP list is also a visual search list. Keep its impact simulation
+        # and its yellow highlights synchronized, including approved runs.
+        search_files = list(args.file)
+        if args.ip_file:
+            search_files.append(args.ip_file)
+        if args.freed_ip_file:
+            search_files.append(args.freed_ip_file)
+        search_terms = load_search_terms(args.virtual_server, args.object, search_files)
         if args.file and not search_terms:
             raise ValueError("No valid search values found in --file; use IP addresses or object names")
         if search_terms:
