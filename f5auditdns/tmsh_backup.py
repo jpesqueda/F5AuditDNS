@@ -194,7 +194,7 @@ class TmshBackup:
                     del self.blocks[key]
                     ambiguous.add(key)
                     continue
-                definition = contents[m.start():end].strip()
+                definition = contents[m.start():end]
                 if not original_name.startswith("/"):
                     # Canonicalize the object token in the first header only;
                     # leave the original source file unchanged on disk.
@@ -202,6 +202,7 @@ class TmshBackup:
                     local_end = m.end(3) - m.start()
                     definition = (definition[:local_start] + "/" + original_name
                                   + definition[local_end:])
+                definition = definition.strip()
                 self.blocks[key] = Block(
                     kind, rr, name, definition, path.name, sha256(data),
                     str(entry.get("captured_utc") if entry else self.captured_at)
