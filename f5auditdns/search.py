@@ -36,6 +36,10 @@ IDENTITY_FIELDS = frozenset({
 })
 ENDPOINT_FIELDS = frozenset({
     'Destination', 'Destination IP', 'IP', 'LTM Matched Destination',
+    # GTM member identifiers sometimes embed an IP instead of a VS name.
+    # Highlight the evidence cell without changing its cleanup verdict.
+    'Member', 'Pool Member', 'Current Pool Members',
+    'GSLB Virtual Servers', 'Current Virtual Servers',
 })
 
 
