@@ -124,6 +124,44 @@ class TmshBackup:
         candidates = sorted(self.folder.glob("*.txt"))
         if not candidates:
             raise ValueError("No TMSH configuration .txt files found in backup directory")
+
+        # SecureCRT exports multiple *views of the same objects*, not separate
+        # inventories. Never treat them as ambiguous duplicate definitions.
+        # The all-properties view is the authoritative rollback evidence.
+        consolidated = ("gtm_full_config.txt", "gtm_config.txt", "gtm_one_line.txt")
+        available = [self.folder / name for name in consolidated
+                     if (self.folder / name).is_file()]
+        if available:
+            primary = available[0]
+            selected = [primary]
+            if len(available) > 1:
+                def identities(path: Path) -> set[tuple[str, str, str]]:
+                    raw = path.read_bytes()
+                    if len(raw) > 128 * 1024 * 1024:
+                        raise ValueError("TMSH backup exceeds maximum allowed size")
+                    source = raw.decode("utf-8-sig")
+                    return {(m.group(1), (m.group(2) or "").lower(),
+                             "/" + m.group(3).lstrip("/"))
+                            for m in HEADER.finditer(source)}
+                baseline = identities(primary)
+                for counterpart in available[1:]:
+                    if identities(counterpart) != baseline:
+                        raise ValueError(
+                            "SecureCRT TMSH captures disagree on GTM object identities; "
+                            "do not generate rollback from potentially mixed snapshots"
+                        )
+                self.warnings.append(
+                    "SecureCRT consolidated views cross-checked by object identity; "
+                    "all-properties remains authoritative; compare configuration timestamps manually"
+                )
+            candidates = selected
+            if not manifest:
+                self.warnings.append(
+                    "MANUAL SECURECRT CAPTURE: no checksum manifest; verify source, "
+                    "timestamp and completeness before approving any rollback"
+                )
+
+        ambiguous: set[tuple[str, str, str]] = set()
         for path in candidates:
             if path.is_symlink() or UNSAFE.search(path.name):
                 raise ValueError("Unsafe TMSH backup filename")
@@ -140,17 +178,35 @@ class TmshBackup:
             for m in HEADER.finditer(contents):
                 open_at = contents.find("{", m.start())
                 end = _brace_close(contents, open_at)
-                kind, rr, name = m.group(1), (m.group(2) or "").lower(), m.group(3)
+                kind, rr = m.group(1), (m.group(2) or "").lower()
+                original_name = m.group(3)
+                # With "cd /", SecureCRT prints "Common/name" (no leading
+                # slash), whereas REST snapshots use "/Common/name".
+                name = "/" + original_name.lstrip("/")
                 if not safe_object(name):
                     self.warnings.append(f"Unsupported identifier in {path.name}; skipped")
                     continue
                 key = kind, rr, name
-                if key in self.blocks:
-                    self.warnings.append(f"AMBIGUOUS DUPLICATE: {kind} {rr} {name}")
-                    del self.blocks[key]
+                if key in ambiguous:
                     continue
-                self.blocks[key] = Block(kind, rr, name, contents[m.start():end].strip(),
-                                         path.name, sha256(data), str(entry.get("captured_utc") if entry else self.captured_at))
+                if key in self.blocks:
+                    self.warnings.append(f"AMBIGUOUS DUPLICATE: {kind} {rr} [object redacted]")
+                    del self.blocks[key]
+                    ambiguous.add(key)
+                    continue
+                definition = contents[m.start():end]
+                if not original_name.startswith("/"):
+                    # Canonicalize the object token in the first header only;
+                    # leave the original source file unchanged on disk.
+                    local_start = m.start(3) - m.start()
+                    local_end = m.end(3) - m.start()
+                    definition = (definition[:local_start] + "/" + original_name
+                                  + definition[local_end:])
+                definition = definition.strip()
+                self.blocks[key] = Block(
+                    kind, rr, name, definition, path.name, sha256(data),
+                    str(entry.get("captured_utc") if entry else self.captured_at)
+                )
         if not self.blocks:
             raise ValueError("No valid gtm object definitions found. Use unmodified tmsh list output.")
 
