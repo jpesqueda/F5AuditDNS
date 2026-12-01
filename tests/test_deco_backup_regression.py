@@ -3,7 +3,7 @@
 No production names, addresses, or backups are committed.
 """
 from f5auditdns.tmsh_backup import TmshBackup
-from f5auditdns.search import load_search_terms
+from f5auditdns.search import load_search_terms, matching_columns, make_term
 
 
 def test_securecrt_member_original_slashes_resolve_rest_fullpath(tmp_path):
@@ -49,3 +49,16 @@ def test_member_different_server_does_not_match(tmp_path):
         member="/Common/dns02:/Common/vs01"
     )
     assert result.status == "ROLLBACK INCOMPLETE"
+
+
+def test_ip_embedded_in_gtm_pool_member_is_highlighted():
+    term = make_term("192.0.2.101")
+    row = {"Member": "/Common/192.0.2.101:/Common/192.0.2.101",
+           "Pool": "/Common/testpool"}
+    assert "Member" in matching_columns(row, term)
+
+
+def test_ip_prefix_does_not_highlight_wrong_member():
+    term = make_term("192.0.2.10")
+    row = {"Member": "/Common/192.0.2.101:/Common/192.0.2.101"}
+    assert not matching_columns(row, term)
