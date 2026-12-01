@@ -336,3 +336,42 @@ f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o ".\DN
 ```
 
 Netmiko uses a read-only generic SSH driver that does not modify CLI settings. Bash/TMSH shell auto-detection can be overridden using `--ssh-shell bash|tmsh`. Alternative backends `--ssh-backend paramiko|openssh` remain supported. Use a unique backup folder; protected captures may contain sensitive credentials. The legacy `--ssh-backend openssh` option requires system OpenSSH and keeps strict host checking.
+
+
+### SecureCRT consolidated TMSH backups (development branch)
+
+If SSH/Netmiko collection is unavailable, capture these commands directly inside
+`tmsh` from `cd /`, using SecureCRT **Log Session**. Save the unmodified output
+as three files in a private `backup` directory:
+
+| File | Command |
+|---|---|
+| `gtm_full_config.txt` | `list gtm recursive all-properties` |
+| `gtm_config.txt` | `list gtm recursive` |
+| `gtm_one_line.txt` | `list gtm recursive one-line` |
+
+The import prioritizes `gtm_full_config.txt` as the rollback evidence source
+and cross-checks identities in the other two captures. It normalizes
+`Common/object` to `/Common/object` for matching REST full paths.
+Conflicting object sets fail closed; matching identities do **not** guarantee
+identical versions of the full configurations. Warnings about manual captures,
+timestamps and missing manifests must be reviewed.
+
+Use the original REST JSON snapshots for operational/health evidence and
+the TMSH backup for configuration rollback references:
+
+```powershell
+f5auditdns analyze `
+  --from-raw ".\\DNS_RAW" `
+  --ltm-raw-dir ".\\LTM_RAW" `
+  --tmsh-backup-dir ".\\backup" `
+  --ip-file ".\\IPs_To_Delete.txt" `
+  --candidates-txt ".\\Cleanup_Candidates.txt" `
+  --procedure-txt ".\\Cleanup_Procedure_DRAFT.txt" `
+  -o ".\\DNS_Decommission_Review.xlsx"
+```
+
+This does not execute changes, does not turn captured `list` blocks into
+validated restore scripts and does not eliminate the requirement for pre-change
+UCS, live dependency checks, approvals, and secure retention of the captures.
+No real capture contents should be checked in to this repository.
