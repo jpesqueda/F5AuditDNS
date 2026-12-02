@@ -1,35 +1,74 @@
 name: Publish F5AuditDNS to PyPI
 
+# Two ways to release:
+#
+# 1. One click (recommended): Actions > "Publish F5AuditDNS to PyPI" > Run workflow,
+#    choose the branch in "Use workflow from". The workflow reads the version from
+#    pyproject.toml, runs the tests, builds, creates the tag vX.Y.Z and the GitHub
+#    release (notes taken from CHANGELOG.md) on that exact commit, then publishes to PyPI.
+#
+# 2. Manual: publish a GitHub release whose tag matches pyproject.toml (vX.Y.Z).
+#
+# Publishing stays in this file because PyPI Trusted Publishing is bound to
+# release.yml and the "pypi" environment.
+
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Mark the GitHub release as pre-release (skips PyPI)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Test and build distribution
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Read package version
+        id: version
+        run: |
+          python - <<'PYCODE' >> "$GITHUB_OUTPUT"
+          import tomllib
+          from pathlib import Path
+          print("version=" + tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
+          PYCODE
       - name: Check release tag matches package version
+        if: github.event_name == 'release'
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          EXPECTED: v${{ steps.version.outputs.version }}
         run: |
-          python - <<'PYCODE'
-          import os, tomllib
-          from pathlib import Path
-          project = tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']
-          expected = f"v{project['version']}"
-          actual = os.environ['RELEASE_TAG']
-          if actual != expected:
-              raise SystemExit(f"Release tag {actual!r} must match {expected!r}")
-          print(f"Verified {project['name']} {expected}")
-          PYCODE
+          if [ "$RELEASE_TAG" != "$EXPECTED" ]; then
+            echo "::error::Release tag '$RELEASE_TAG' must match '$EXPECTED' from pyproject.toml"
+            exit 1
+          fi
+          echo "Verified $EXPECTED"
+      - name: Check the tag does not exist yet
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Tag $TAG already exists. Bump the version in pyproject.toml and CHANGELOG.md first."
+            exit 1
+          fi
+          echo "Will release $TAG from ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
       - name: Install tools and test dependencies
         run: python -m pip install --upgrade "build" "twine" ".[dev]"
       - name: Run tests
@@ -44,10 +83,54 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  github-release:
+    name: Create tag and GitHub release
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: f5auditdns-distributions
+          path: dist/
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python - <<'PYCODE'
+          import os, re
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          body = match.group(1).strip() if match else f"F5AuditDNS {version}"
+          body += "\n\nInstall: `pip install --upgrade f5auditdns`"
+          Path("release_notes.md").write_text(body + "\n", encoding="utf-8")
+          print(body)
+          PYCODE
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease && '--prerelease' || '' }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "F5AuditDNS $TAG" \
+            --notes-file release_notes.md \
+            $PRERELEASE
+
   publish:
     name: Publish to PyPI (Trusted Publishing)
-    if: ${{ !github.event.release.prerelease }}
-    needs: build
+    needs: [build, github-release]
+    # Release event: needs.github-release is skipped. One click: it must have succeeded.
+    if: >-
+      ${{ always() && needs.build.result == 'success' &&
+          (github.event_name == 'release' && !github.event.release.prerelease ||
+           github.event_name == 'workflow_dispatch' && needs.github-release.result == 'success' && !inputs.prerelease) }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
