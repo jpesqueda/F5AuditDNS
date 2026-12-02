@@ -169,18 +169,18 @@ def test_collect_default_folder_uses_actual_device_hostname(tmp_path, monkeypatc
         def get(self, path, params=None):
             if path == "/mgmt/tm/sys/global-settings":
                 self.calls.append(("GET", path))
-                return {"hostname": "dns01.corp.example"}
+                return {"hostname": "dns01.example.com.example"}
             return super().get(path, params)
 
     client = HostREST()
     monkeypatch.setattr(cli, "make_client", lambda args: client)
     code = cli.main(["collect", "-ho", "192.0.2.20", "-u", "auditor", "--insecure"])
     assert code == 0
-    folders = list(tmp_path.glob("f5auditDNS_raw_dns01.corp.example_*"))
+    folders = list(tmp_path.glob("f5auditDNS_raw_dns01.example.com.example_*"))
     assert len(folders) == 1
     assert (folders[0] / "_meta.json").exists()
     saved = Snapshot.read(folders[0])
-    assert saved.meta["device_hostname"] == "dns01.corp.example"
+    assert saved.meta["device_hostname"] == "dns01.example.com.example"
     output = capsys.readouterr().out
     assert "Next step: analyze this snapshot" in output
     assert "f5auditdns analyze --from-raw" in output
@@ -249,9 +249,9 @@ def test_default_dir_same_minute_collision_uses_sequence(tmp_path, monkeypatch):
     from datetime import datetime
     from f5auditdns.cli import auto_snapshot_directory
     monkeypatch.chdir(tmp_path)
-    first = auto_snapshot_directory("f5dns-prod-01.midominio.com", datetime(2026, 11, 11, 16, 53, 5))
-    assert first.name == "f5auditDNS_raw_f5dns-prod-01.midominio.com_20261111_1653"
+    first = auto_snapshot_directory("dns01.example.com", datetime(2026, 11, 11, 16, 53, 5))
+    assert first.name == "f5auditDNS_raw_dns01.example.com_20261111_1653"
     first.mkdir()
-    second = auto_snapshot_directory("f5dns-prod-01.midominio.com", datetime(2026, 11, 11, 16, 53, 59))
+    second = auto_snapshot_directory("dns01.example.com", datetime(2026, 11, 11, 16, 53, 59))
     assert second.name == first.name + "_02"
 

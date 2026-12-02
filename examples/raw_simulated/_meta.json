@@ -9,8 +9,8 @@
   "endpoint_results": {
     "gtm_datacenter": "OK",
     "gtm_server": "OK",
-    "server_virtuals::/Common/GDL-F5": "OK",
-    "server_virtuals::/Common/QRO-F5": "OK",
+    "server_virtuals::/Common/BIGIP-DC1": "OK",
+    "server_virtuals::/Common/BIGIP-DC2": "OK",
     "gtm_wideip_a": "OK",
     "wideip_pools::a::/Common/app.empresa.example": "OK",
     "wideip_pools::a::/Common/old.empresa.example": "OK",
@@ -38,8 +38,8 @@
   "endpoint_paths": {
     "gtm_datacenter": "SIMULATED",
     "gtm_server": "SIMULATED",
-    "server_virtuals::/Common/GDL-F5": "SIMULATED",
-    "server_virtuals::/Common/QRO-F5": "SIMULATED",
+    "server_virtuals::/Common/BIGIP-DC1": "SIMULATED",
+    "server_virtuals::/Common/BIGIP-DC2": "SIMULATED",
     "gtm_wideip_a": "SIMULATED",
     "wideip_pools::a::/Common/app.empresa.example": "SIMULATED",
     "wideip_pools::a::/Common/old.empresa.example": "SIMULATED",

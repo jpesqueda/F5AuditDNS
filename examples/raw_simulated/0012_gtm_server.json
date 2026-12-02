@@ -3,18 +3,18 @@
   "key": "gtm_server",
   "data": [
     {
-      "name": "GDL-F5",
+      "name": "BIGIP-DC1",
       "partition": "Common",
-      "fullPath": "/Common/GDL-F5",
-      "datacenter": "/Common/DC_GDL",
+      "fullPath": "/Common/BIGIP-DC1",
+      "datacenter": "/Common/DC1",
       "product": "bigip",
       "enabled": true
     },
     {
-      "name": "QRO-F5",
+      "name": "BIGIP-DC2",
       "partition": "Common",
-      "fullPath": "/Common/QRO-F5",
-      "datacenter": "/Common/DC_QRO",
+      "fullPath": "/Common/BIGIP-DC2",
+      "datacenter": "/Common/DC2",
       "product": "bigip",
       "enabled": true
     }

@@ -1,6 +1,6 @@
 {
   "collection_id": "simulated-dns-cleanup-2026-v02",
-  "key": "server_virtuals::/Common/GDL-F5",
+  "key": "server_virtuals::/Common/BIGIP-DC1",
   "data": [
     {
       "name": "vs_app",

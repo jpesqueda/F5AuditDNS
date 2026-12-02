@@ -11,17 +11,17 @@ if any(out.iterdir()):
 
 datasets = {
     "gtm_datacenter": [
-        {"name": "DC_GDL", "partition": "Common", "fullPath": "/Common/DC_GDL", "enabled": True},
-        {"name": "DC_QRO", "partition": "Common", "fullPath": "/Common/DC_QRO", "enabled": True},
+        {"name": "DC1", "partition": "Common", "fullPath": "/Common/DC1", "enabled": True},
+        {"name": "DC2", "partition": "Common", "fullPath": "/Common/DC2", "enabled": True},
     ],
     "gtm_server": [
-        {"name": "GDL-F5", "partition": "Common", "fullPath": "/Common/GDL-F5", "datacenter": "/Common/DC_GDL", "product": "bigip", "enabled": True},
-        {"name": "QRO-F5", "partition": "Common", "fullPath": "/Common/QRO-F5", "datacenter": "/Common/DC_QRO", "product": "bigip", "enabled": True},
+        {"name": "BIGIP-DC1", "partition": "Common", "fullPath": "/Common/BIGIP-DC1", "datacenter": "/Common/DC1", "product": "bigip", "enabled": True},
+        {"name": "BIGIP-DC2", "partition": "Common", "fullPath": "/Common/BIGIP-DC2", "datacenter": "/Common/DC2", "product": "bigip", "enabled": True},
     ],
-    "server_virtuals::/Common/GDL-F5": [
+    "server_virtuals::/Common/BIGIP-DC1": [
         {"name": "vs_app", "fullPath": "/Common/vs_app", "destination": "192.0.2.100:443", "enabled": True},
     ],
-    "server_virtuals::/Common/QRO-F5": [
+    "server_virtuals::/Common/BIGIP-DC2": [
         {"name": "vs_app", "fullPath": "/Common/vs_app", "destination": "198.51.100.100:443", "enabled": True},
     ],
     "gtm_wideip_a": [
@@ -38,8 +38,8 @@ datasets = {
          "loadBalancingMode": "global-availability"},
     ],
     "pool_members::a::/Common/pool_app": [
-        {"name": "/Common/GDL-F5:/Common/vs_app", "enabled": True},
-        {"name": "/Common/QRO-F5:/Common/vs_app", "enabled": True},
+        {"name": "/Common/BIGIP-DC1:/Common/vs_app", "enabled": True},
+        {"name": "/Common/BIGIP-DC2:/Common/vs_app", "enabled": True},
     ],
     "pool_members::a::/Common/pool_dormant": [],
     "gtm_pool_cname": [{"name": "pool_fallback", "partition": "Common", "fullPath": "/Common/pool_fallback", "enabled": True}],

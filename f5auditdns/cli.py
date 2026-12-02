@@ -99,7 +99,7 @@ Examples (DNS hostname / FQDN):
 
 Analyze the snapshot (offline):
   f5auditdns analyze --from-raw .\raw_dns -o DNS_Audit.xlsx
-  f5auditdns analyze --from-raw .\raw_dns -o DNS_Audit.xlsx --ltm-raw "/Common/GDL-F5=.\raw_ltm_gdl"
+  f5auditdns analyze --from-raw .\raw_dns -o DNS_Audit.xlsx --ltm-raw "/Common/BIGIP-DC1=.\raw_ltm_dc1"
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --ltm-coverage-complete -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --file .\freed_ips.txt -o Cleanup.xlsx
@@ -142,12 +142,12 @@ Without -o, the output folder uses the BIG-IP device hostname and timestamp,
 and the final output prints an analyze command you can copy and paste.
 """
     analyze_examples = r"""Examples (no BIG-IP connection needed):
-  f5auditdns analyze --from-raw .\raw_dns --ltm-raw "/Common/GDL-F5=.\raw_ltm_gdl" -o DNS_Audit.xlsx
-  f5auditdns analyze --from-raw .\raw_dns --ltm-raw "GDL-F5=.\ltm_gdl_raw" --ltm-raw "QRO-F5=.\ltm_qro_raw"
+  f5auditdns analyze --from-raw .\raw_dns --ltm-raw "/Common/BIGIP-DC1=.\raw_ltm_dc1" -o DNS_Audit.xlsx
+  f5auditdns analyze --from-raw .\raw_dns --ltm-raw "BIGIP-DC1=.\ltm_dc1_raw" --ltm-raw "BIGIP-DC2=.\ltm_dc2_raw"
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\AllLTM_RAW -o .\DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\AllLTM_RAW --ltm-coverage-complete
   f5auditdns analyze --from-raw .\raw_dns -o DNS_Audit.xlsx
-  f5auditdns analyze --from-raw .\raw_dns -o DNS_Audit.xlsx --ltm-raw "/Common/GDL-F5=.\raw_ltm_gdl"
+  f5auditdns analyze --from-raw .\raw_dns -o DNS_Audit.xlsx --ltm-raw "/Common/BIGIP-DC1=.\raw_ltm_dc1"
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --ltm-coverage-complete -o DNS_Cleanup.xlsx
   f5auditdns analyze --from-raw .\raw_dns --ltm-raw-dir .\LTMAudits --file .\freed_ips.txt -o Cleanup.xlsx
@@ -428,7 +428,7 @@ def _impact_diagram(args: argparse.Namespace, snapshot: Snapshot, audit) -> int:
     html_path, _, _ = _diagram_paths(args.out, simple=True)
     render_simple_html(model, decom_groups(model, plan), html_path, title=f"DNS decommission - {model.host}",
                        health=health_index(audit), actions=decom_actions(plan),
-                       summary_html=decom_summary_html(plan), note=f"{len(records)} IP(s)")
+                       summary_html=decom_summary_html(plan), plan=plan, note=f"{len(records)} IP(s)")
     print(f"Impact diagram: {html_path}")
     if args.open_browser:
         import webbrowser
@@ -464,7 +464,7 @@ def _decom(args: argparse.Namespace) -> int:
     if not args.no_diagram:
         diagram = render_simple_html(model, decom_groups(model, plan), out / f"{host}_F5DNS_diagram.html",
                                      title=f"DNS decommission - {model.host}", health=health_index(audit),
-                                     actions=decom_actions(plan), summary_html=decom_summary_html(plan),
+                                     actions=decom_actions(plan), summary_html=decom_summary_html(plan), plan=plan,
                                      note=f"{len(records)} IP(s)")
     print(f"IPs: {len(records)} | not referenced in GTM: {len(plan.not_found)} | members to remove: {len(plan.members)}")
     print(f"Wide IPs: delete {len(plan.wideips_with(DELETE))}, remove pool {len(plan.wideips_with(DETACH))} | "

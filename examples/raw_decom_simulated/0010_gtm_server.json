@@ -1,0 +1,16 @@
+{
+  "collection_id": "decom-demo",
+  "key": "gtm_server",
+  "data": [
+    {
+      "fullPath": "/Common/BIGIP-DC1",
+      "datacenter": "/Common/DC1",
+      "product": "bigip"
+    },
+    {
+      "fullPath": "/Common/BIGIP-DC2",
+      "datacenter": "/Common/DC2",
+      "product": "bigip"
+    }
+  ]
+}

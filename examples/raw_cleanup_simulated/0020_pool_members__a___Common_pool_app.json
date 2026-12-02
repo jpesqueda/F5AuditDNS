@@ -3,11 +3,11 @@
   "key": "pool_members::a::/Common/pool_app",
   "data": [
     {
-      "name": "/Common/GDL-F5:/Common/vs_app",
+      "name": "/Common/BIGIP-DC1:/Common/vs_app",
       "enabled": true
     },
     {
-      "name": "/Common/QRO-F5:/Common/vs_app",
+      "name": "/Common/BIGIP-DC2:/Common/vs_app",
       "enabled": true
     }
   ]

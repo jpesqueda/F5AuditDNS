@@ -48,3 +48,15 @@ Cleanup_Candidates*.txt
 Cleanup_Approvals*.txt
 Cleanup_Procedure*.txt
 Cleanup_Reviewed*.xlsx
+
+# v0.7 decommission and diagram outputs (contain real object names and IPs)
+DNS_Decom/
+DECOM*/
+*_F5auditdns.xlsx
+*_F5auditdns/
+MOP_F5DNS*.txt
+*_F5DNS_diagram.html
+*_selection_report_*.txt
+IPs_Deco*.txt
+f5_dns_topology.*
+gtm_topology.json

@@ -1,0 +1,11 @@
+{
+  "collection_id": "decom-demo",
+  "key": "server_virtuals::/Common/BIGIP-DC2",
+  "data": [
+    {
+      "name": "vs_api_443",
+      "fullPath": "/Apps/vs_api_443",
+      "destination": "198.51.100.20:443"
+    }
+  ]
+}

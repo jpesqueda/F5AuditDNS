@@ -1,0 +1,18 @@
+{
+  "collection_id": "decom-demo",
+  "key": "wideip_pools::a::/Common/legacy.example.com",
+  "data": [
+    {
+      "name": "pool_legacy_dc1",
+      "partition": "Common",
+      "order": 0,
+      "ratio": 1
+    },
+    {
+      "name": "pool_legacy_80",
+      "partition": "Common",
+      "order": 1,
+      "ratio": 1
+    }
+  ]
+}

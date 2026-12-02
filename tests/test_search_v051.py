@@ -24,13 +24,13 @@ def test_virtual_server_name_is_exact_not_substring():
     term = make_term('vs_app', 'VIRTUAL SERVER')
     assert matching_columns({'Virtual Server': '/Common/vs_app'}, term) == {'Virtual Server'}
     assert not matching_columns({'Virtual Server': '/Common/vs_application'}, term)
-    assert 'Member' in matching_columns({'Member': '/Common/GDL-F5:/Common/vs_app'}, term)
+    assert 'Member' in matching_columns({'Member': '/Common/BIGIP-DC1:/Common/vs_app'}, term)
 
 
 def test_scoped_virtual_server_requires_matching_server():
-    term = make_term('/Common/GDL-F5:/Common/vs_app', 'VIRTUAL SERVER')
-    assert matching_columns({'Server': '/Common/GDL-F5', 'Virtual Server': '/Common/vs_app'}, term)
-    assert not matching_columns({'Server': '/Common/QRO-F5', 'Virtual Server': '/Common/vs_app'}, term)
+    term = make_term('/Common/BIGIP-DC1:/Common/vs_app', 'VIRTUAL SERVER')
+    assert matching_columns({'Server': '/Common/BIGIP-DC1', 'Virtual Server': '/Common/vs_app'}, term)
+    assert not matching_columns({'Server': '/Common/BIGIP-DC2', 'Virtual Server': '/Common/vs_app'}, term)
 
 
 def test_ip_search_never_matches_prefix():
@@ -164,11 +164,11 @@ def test_search_file_header_only_must_fail(tmp_path):
 
 
 def test_full_server_virtual_search_does_not_match_other_inventory_server():
-    term = make_term('/Common/GDL-F5:/Common/vs_app', 'VIRTUAL SERVER')
+    term = make_term('/Common/BIGIP-DC1:/Common/vs_app', 'VIRTUAL SERVER')
     assert matching_columns({'Object Name': '/Common/vs_app',
-                             'Source Dataset': 'server_virtuals::/Common/GDL-F5'}, term) == {'Object Name'}
+                             'Source Dataset': 'server_virtuals::/Common/BIGIP-DC1'}, term) == {'Object Name'}
     assert not matching_columns({'Object Name': '/Common/vs_app',
-                                 'Source Dataset': 'server_virtuals::/Common/QRO-F5'}, term)
+                                 'Source Dataset': 'server_virtuals::/Common/BIGIP-DC2'}, term)
     assert not matching_columns({'Object Name': '/Common/vs_app',
                                  'Source Dataset': 'server_virtuals::'}, term)
 

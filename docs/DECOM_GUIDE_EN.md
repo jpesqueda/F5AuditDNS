@@ -1,4 +1,4 @@
-# DNS decommission by IP — Guide (v0.7.0)
+# DNS decommission by IP — Guide (v0.7.1)
 
 Use case: servers were already retired on the LTMs and the BIG-IP DNS (GTM) must be
 cleaned up. Remove the pool members that point to those IPs, delete the pools left
@@ -30,6 +30,14 @@ Headers, free text and lines starting with `#` are ignored.
 5. Run `MOP_F5DNS.txt` on **one** BIG-IP DNS of the sync group, steps 1 → 9 in order.
 6. If something fails, roll back with **10.B** (merge the step 1 backups) or **10.A** (commands).
 7. Monitor for 24–48 h, then archive a final `collect` with the change record.
+
+## Splitting the change from the diagram
+
+Open `<hostname>_F5DNS_diagram.html`, tick the Wide IPs for this window and click **Export MOP (.txt)**:
+the file has the same 10 steps, limited to the selection (its header shows the scope). Wide IPs that share an
+affected pool are ticked together, because the pool can only be deleted once every Wide IP using it is changed.
+**Export report (.txt)** lists the selection with every pool and member and what happens to each one.
+Click any box to see its details in the side panel.
 
 ## MOP steps
 

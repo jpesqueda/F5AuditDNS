@@ -99,7 +99,7 @@ def build_groups(model: GslbModel, terms: list[str] | None = None) -> list[Group
 
 COLS = [("Wide IP", 20, 280), ("Pool", 330, 280), ("Pool member  (IP:port · VS)", 640, 330),
         ("GSLB Server", 1000, 230), ("Data Center", 1260, 160)]
-ROW, BOX, GAP_TOP = 34, 26, 30
+ROW, BOX, GAP_TOP = 34, 26, 8
 HEALTH_COLORS = {"AVAILABLE": "#16a34a", "OFFLINE": "#dc2626", "UNAVAILABLE": "#d97706",
                  "DISABLED": "#64748b", "UNKNOWN": "#94a3b8", "NOT OBSERVED": "#94a3b8"}
 ACTION_STYLE = {"remove": ("#fee2e2", "#dc2626", "DELETE"), "delete": ("#fee2e2", "#dc2626", "DELETE"),
@@ -173,15 +173,13 @@ def _svg_group(g: Group, model: GslbModel, health: dict[str, str], actions: dict
             dash = ' stroke-dasharray="4 3"' if actions.get(node) in ("remove", "delete") else ""
             hit = " hit" if matched else ""
             parts.append(
-                f'<g class="node{hit}"><title>{html.escape(tip)}</title>'
+                f'<g class="node{hit}" data-id="{html.escape(node)}"><title>{html.escape(tip)}</title>'
                 f'<rect x="{x}" y="{y}" width="{w}" height="{BOX}" rx="5" fill="{fill}" stroke="{stroke}"{dash}/>'
                 + (f'<circle cx="{x + 10}" cy="{y + BOX / 2}" r="4" fill="{dot}"/>' if dot else "")
                 + f'<text x="{x + (20 if dot else 8)}" y="{y + 17}">{html.escape(text)}</text>'
                 + (f'<text class="badge" x="{x + w - 6}" y="{y + 17}" fill="{stroke}">{badge}</text>'
                    if badge else "") + "</g>")
-    title = g.wideip.path if g.wideip else "Pool without Wide IP"
-    head = f'<text class="gtitle" x="20" y="18">{html.escape(title)}</text>'
-    return head + "".join(parts), height
+    return "".join(parts), height
 
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -190,7 +188,7 @@ body{font:13px system-ui,Segoe UI,Arial,sans-serif;margin:0;color:#0f172a;backgr
 header{position:sticky;top:0;background:#19344d;color:#fff;padding:10px 20px;z-index:2}
 header h1{font-size:16px;margin:0 0 6px} header .meta{opacity:.8;font-size:12px}
 .bar{display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap}
-input{padding:6px 8px;border-radius:5px;border:0;width:340px}
+#q{padding:6px 8px;border-radius:5px;border:0;width:340px}
 .legend span{display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:12px}
 .legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .cols{display:flex;padding:8px 20px 0;font-weight:600;color:#475569;font-size:12px}
@@ -205,17 +203,41 @@ svg{display:block} .node text{font-size:12px;fill:#0f172a} .badge{font-size:10px
 .card.mod{border-left:5px solid #d97706} .card.keep{border-left:5px solid #15803d} .card.info{border-left:5px solid #64748b}
 .card details{margin-top:4px;font-size:12px;color:#334155} .card summary{cursor:pointer;color:#2563eb}
 .card li{word-break:break-all}
+.node{cursor:pointer} .node:hover rect{stroke-width:2} .node.active rect{stroke:#7c3aed!important;stroke-width:3}
+.ghead{display:flex;gap:10px;align-items:center;padding:6px 12px;border-bottom:1px solid #f1f5f9;font-size:12px}
+.ghead label{display:flex;gap:6px;align-items:center;cursor:pointer;color:#19344d}
+.ghead .tag{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;background:#e2e8f0}
+.ghead .tag.delete{background:#fee2e2;color:#b91c1c} .ghead .tag.detach{background:#fef3c7;color:#92400e}
+.ghead .tag.members{background:#ecfdf5;color:#166534} .ghead .tag.review{background:#ffedd5;color:#9a3412}
+.ghead .linked{color:#64748b} .group.picked{outline:2px solid #2563eb}
+button{padding:6px 10px;border-radius:5px;border:0;background:#e2e8f0;color:#0f172a;cursor:pointer;font:inherit}
+button.primary{background:#2563eb;color:#fff} button:disabled{opacity:.45;cursor:default}
+#selcount{font-size:12px;opacity:.85}
+#panel{position:fixed;top:0;right:0;height:100%;width:420px;background:#fff;border-left:1px solid #cbd5e1;
+box-shadow:-6px 0 18px rgba(15,23,42,.12);transform:translateX(105%);transition:transform .15s;z-index:5;overflow:auto}
+#panel.open{transform:none} #panel .body{padding:14px 16px} #panel .x{position:absolute;right:10px;top:8px}
+#panel .kind{font-size:11px;text-transform:uppercase;color:#64748b;letter-spacing:.04em} #panel h2{font-size:16px;margin:2px 0 10px;word-break:break-all}
+#panel table{border-collapse:collapse;width:100%;font-size:12px} #panel th{text-align:left;color:#475569;vertical-align:top;padding:4px 8px 4px 0;white-space:nowrap}
+#panel td{padding:4px 0;word-break:break-all} #panel tr{border-bottom:1px solid #f1f5f9}
+#panel pre{font-size:11px;background:#f8fafc;padding:8px;overflow:auto;max-height:420px} #panel summary{cursor:pointer;color:#2563eb;margin-top:10px}
+body.panel-open main{margin-right:430px}
 </style></head><body><header><h1>__TITLE__</h1><div class="meta">__META__</div>
 <div class="bar"><input id="q" placeholder="Filter by Wide IP, pool, server or IP…" oninput="f()">__SELECT__
-<span id="count"></span><div class="legend">
+<span id="count"></span>
+<span id="selcount"></span><button onclick="selectVisible(true)">Select visible</button><button onclick="selectVisible(false)">Clear</button>
+__EXPORT__<button id="btn-report" class="primary" onclick="exportReport()">Export report (.txt)</button>
+<div class="legend">
 <span><i style="background:#16a34a"></i>Available</span><span><i style="background:#dc2626"></i>Offline</span>
 <span><i style="background:#64748b"></i>Disabled</span><span><i style="background:#94a3b8"></i>No data</span>
-<span style="color:#93c5fd">▢ matches the filter</span>__LEGEND__</div></div></header>__SUMMARY__
-<div class="cols">__COLS__</div>__GROUPS__
+<span style="color:#93c5fd">▢ matches the filter</span>__LEGEND__</div></div></header><main>__SUMMARY__
+<div class="cols">__COLS__</div>__GROUPS__</main>
+<aside id="panel"><button class="x" onclick="closePanel()">✕</button><div class="body"></div></aside>
+<script type="application/json" id="f5data">__DATA__</script>
+<script>__JS__</script>
 <script>function f(){var q=document.getElementById('q').value.toLowerCase(),n=0,
 a=document.getElementById('a'),av=a?a.value:'';
 document.querySelectorAll('.group').forEach(function(g){var s=(!q||g.dataset.t.indexOf(q)>=0)&&(!av||g.dataset.a==av);
-g.classList.toggle('hidden',!s);if(s)n++});document.getElementById('count').textContent=n+' Wide IP(s)'}f()</script>
+g.classList.toggle('hidden',!s);if(s)n++});document.getElementById('count').textContent=n+' Wide IP(s) shown'}f()</script>
 </body></html>"""
 
 
@@ -228,16 +250,29 @@ SELECT = ('<select id="a" onchange="f()" style="padding:6px;border-radius:5px;bo
 def render_simple_html(model: GslbModel, groups: list[Group], output: str | Path, *,
                        title: str = "F5 DNS - GSLB", health: dict[str, str] | None = None,
                        actions: dict[str, str] | None = None, note: str = "",
-                       summary_html: str = "") -> Path:
+                       summary_html: str = "", plan=None) -> Path:
+    """``plan`` (a DecomPlan) enables the "Export MOP" button for the selected Wide IPs."""
+    from importlib import resources
+    from .diagram_data import diagram_payload, payload_json
     health, actions = health or {}, actions or {}
+    payload = diagram_payload(model, groups, health, plan)
+    tags = {"delete": "DELETE", "detach": "REMOVE POOL", "members": "MEMBERS ONLY", "review": "REVIEW"}
     blocks = []
-    for g in groups:
+    for i, g in enumerate(groups):
         svg, h = _svg_group(g, model, health, actions)
         cols, _ = _columns(g, model)
         search = " ".join(tip for col in cols for _, label, tip in col) + " " + " ".join(
             label for col in cols for _, label, _ in col)
         wact = actions.get(nid("w", g.wideip.rr, g.wideip.path), "members") if g.wideip else "members"
-        blocks.append(f'<div class="group" data-a="{wact}" data-t="{html.escape(search.lower())}">'
+        gtitle = g.wideip.path if g.wideip else f"{g.pools[0].path} (pool without Wide IP)"
+        unit = payload["groups"][i]["unit"]
+        others = [w for w in (payload["units"][unit]["wideips"] if unit is not None else []) if w != gtitle]
+        head = (f'<div class="ghead"><label><input type="checkbox" class="sel" data-g="{i}"> '
+                f'<b>{html.escape(gtitle)}</b></label>'
+                + (f'<span class="tag {wact}">{tags[wact]}</span>' if actions else "")
+                + (f'<span class="linked">selected together with {html.escape(", ".join(others))} (shared pool)</span>'
+                   if others else "") + "</div>")
+        blocks.append(f'<div class="group" data-a="{wact}" data-t="{html.escape(search.lower())}">{head}'
                       f'<svg width="1440" height="{h}" viewBox="0 0 1440 {h}">{svg}</svg></div>')
     cols = "".join(f'<div style="position:absolute;left:{x + 20}px">{t}</div>' for t, x, _ in COLS)
     legend = ('<span style="color:#fca5a5">▭ delete</span><span style="color:#fcd34d">▭ remove pool</span>'
@@ -247,8 +282,12 @@ def render_simple_html(model: GslbModel, groups: list[Group], output: str | Path
     page = (PAGE.replace("__TITLE__", html.escape(title)).replace("__META__", meta)
             .replace("__LEGEND__", legend).replace("__SUMMARY__", summary_html)
             .replace("__SELECT__", SELECT if actions else "")
+            .replace("__EXPORT__", '<button id="btn-mop" class="primary" onclick="exportMop()">Export MOP (.txt)</button>'
+                     if plan is not None else "")
             .replace("__COLS__", f'<div style="position:relative;height:16px;width:1440px">{cols}</div>')
             .replace("__GROUPS__", "\n".join(blocks) or '<p style="padding:20px">No matches.</p>'))
+    js = resources.files("f5auditdns").joinpath("static/diagram_simple.js").read_text(encoding="utf-8")
+    page = page.replace("__DATA__", payload_json(payload)).replace("__JS__", js.replace("</", "<\\/"))
     target = Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(page, encoding="utf-8")

@@ -1,5 +1,5 @@
-gtm server /Common/GDL-F5 {
-    datacenter /Common/DC_GDL
+gtm server /Common/BIGIP-DC1 {
+    datacenter /Common/DC1
     virtual-servers {
         /Common/vs_app {
             destination /Common/192.0.2.100:443

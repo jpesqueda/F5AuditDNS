@@ -337,3 +337,55 @@ def cmd_reattach(wa: WideIPAction) -> list[str]:
 
 def safe_id(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "_", text).strip("._")
+
+
+# --- change units: what must be changed together -----------------------------
+
+@dataclass
+class ChangeUnit:
+    """Wide IPs and pools that cannot be changed independently.
+
+    Two Wide IPs belong to the same unit when they reference the same affected
+    pool: removing that pool's members (or deleting it) changes both, and a pool
+    can only be deleted after every Wide IP that uses it is detached/deleted.
+    """
+    pools: list[tuple[str, str]]
+    wideips: list[tuple[str, str]]
+
+
+def change_units(plan: DecomPlan) -> list[ChangeUnit]:
+    affected = [pa.pool.key for pa in plan.pools]
+    parent = {k: k for k in affected}
+
+    def find(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    users: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for wip in plan.model.wideips.values():
+        refs = [r.key for r in wip.pools or [] if r.key in parent]
+        for ref in refs:
+            users.setdefault(ref, []).append(wip.key)
+        for a, b in zip(refs, refs[1:]):
+            parent[find(a)] = find(b)
+    units: dict[tuple[str, str], ChangeUnit] = {}
+    for key in affected:
+        unit = units.setdefault(find(key), ChangeUnit([], []))
+        unit.pools.append(key)
+        for wkey in users.get(key, []):
+            if wkey not in unit.wideips:
+                unit.wideips.append(wkey)
+    return sorted(units.values(), key=lambda u: (sorted(u.wideips) or [("", "~")])[0][1] + u.pools[0][1])
+
+
+def restrict(plan: DecomPlan, units: list[ChangeUnit]) -> DecomPlan:
+    """The same plan, limited to the given change units."""
+    pools = {k for u in units for k in u.pools}
+    wips = {k for u in units for k in u.wideips}
+    return DecomPlan(model=plan.model, change_id=plan.change_id, records=plan.records,
+                     members=[ma for ma in plan.members if (ma.member.rr, ma.member.pool) in pools],
+                     pools=[pa for pa in plan.pools if pa.pool.key in pools],
+                     wideips=[wa for wa in plan.wideips if wa.wideip.key in wips],
+                     ip_hits=plan.ip_hits, warnings=plan.warnings)

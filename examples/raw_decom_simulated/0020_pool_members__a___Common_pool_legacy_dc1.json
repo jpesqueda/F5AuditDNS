@@ -1,0 +1,18 @@
+{
+  "collection_id": "decom-demo",
+  "key": "pool_members::a::/Common/pool_legacy_dc1",
+  "data": [
+    {
+      "name": "/Common/BIGIP-DC1:/Common/vs_legacy_443",
+      "memberOrder": 0,
+      "ratio": 1,
+      "enabled": true
+    },
+    {
+      "name": "/Common/BIGIP-DC2:/Apps/vs_api_443",
+      "memberOrder": 1,
+      "ratio": 1,
+      "enabled": true
+    }
+  ]
+}

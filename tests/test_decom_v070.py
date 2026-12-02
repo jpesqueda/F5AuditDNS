@@ -11,9 +11,9 @@ from f5auditdns.diagram_simple import build_groups, render_mermaid
 from f5auditdns.freedip import FreedIPRecord
 from f5auditdns.model import build_model
 
-DEAD = "10.0.0.10"      # retired on LTM
-DEAD2 = "10.0.0.20"     # retired on LTM
-LIVE = "10.0.0.99"
+DEAD = "198.51.100.10"      # retired on LTM
+DEAD2 = "198.51.100.20"     # retired on LTM
+LIVE = "198.51.100.99"
 
 
 def snapshot(rules=None, topology=None, apps=None) -> Snapshot:
@@ -239,7 +239,7 @@ def test_diagram_filter_by_server_pool_and_ip(tmp_path):
     assert {g.wideip.fqdn for g in build_groups(model, [f"{DEAD}:80"])} == {"gone.example.com"}
     assert len(build_groups(model)) == 4
     mmd = render_mermaid(model, build_groups(model, ["keep.example.com"]), tmp_path / "x.mmd").read_text(encoding="utf-8")
-    assert mmd.startswith("flowchart LR") and "10.0.0.99:443 · vs_live" in mmd
+    assert mmd.startswith("flowchart LR") and "198.51.100.99:443 · vs_live" in mmd
 
 
 def test_diagram_cli_simple_with_filter_file(tmp_path):
@@ -265,4 +265,98 @@ def test_diagram_ips_shows_what_gets_deleted(tmp_path):
     assert main(["diagram", "--from-raw", str(raw), "--ips", str(ips), "-o", str(out)]) == 0
     page = (out / "f5_dns_topology.html").read_text(encoding="utf-8")
     assert ">DELETE<" in page and "Pools to delete" in page
-    assert "/Common/lr.example.com" not in page    # untouched by 10.0.0.10
+    assert "<b>/Common/lr.example.com</b>" not in page    # untouched by 198.51.100.10: no group drawn
+
+
+# --- v0.7.x diagram selection: change units, browser MOP parity, page payload -------------
+
+def test_change_units_group_wideips_that_share_a_pool():
+    from f5auditdns.decom import change_units, restrict
+    plan = plan_for(DEAD, DEAD2)
+    units = change_units(plan)
+    as_sets = [(set(w for _, w in u.wideips), set(p for _, p in u.pools)) for u in units]
+    # gone + half share p_dead; lr is alone with p_lr; keep is alone with p_mixed
+    assert ({"/Common/gone.example.com", "/Common/half.example.com"},
+            {"/Common/p_dead", "/Common/p_dead80"}) in as_sets
+    assert ({"/Common/lr.example.com"}, {"/Common/p_lr"}) in as_sets
+    assert ({"/Common/keep.example.com"}, {"/Common/p_mixed"}) in as_sets
+    whole = restrict(plan, units)
+    assert (len(whole.members), len(whole.pools), len(whole.wideips)) == (
+        len(plan.members), len(plan.pools), len(plan.wideips))
+
+
+def test_mop_for_one_unit_only_touches_that_unit():
+    from f5auditdns.decom import change_units, restrict
+    from f5auditdns.mop import mop_meta, mop_parts, render_mop
+    plan = plan_for(DEAD, DEAD2)
+    unit = next(u for u in change_units(plan) if ("a", "/Common/lr.example.com") in u.wideips)
+    mop = render_mop(mop_meta(plan, generated="T"), [mop_parts(restrict(plan, [unit]))], selection="lr only")
+    assert "Scope: lr only" in mop
+    assert "last-resort-pool none" in mop and "tmsh delete gtm pool a /Common/p_lr" in mop
+    assert "gone.example.com" not in mop and "p_mixed" not in mop
+
+
+def test_browser_mop_renderer_matches_python(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    from f5auditdns.decom import change_units, restrict
+    from f5auditdns.mop import mop_meta, mop_parts, render_mop
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    plan = plan_for(DEAD, DEAD2, rules=[{"fullPath": "/Common/sel", "apiAnonymous": "pool p_lr"}])
+    meta = mop_meta(plan, generated="2026-01-01 00:00 UTC")
+    units = change_units(plan)
+    cases = [units, units[:1], units[1:2]]
+    js = Path(__file__).resolve().parents[1] / "f5auditdns" / "static" / "diagram_simple.js"
+    for i, sel in enumerate(cases):
+        parts = [mop_parts(restrict(plan, [u])) for u in sel]
+        data = tmp_path / f"case{i}.json"
+        data.write_text(json.dumps({"meta": meta, "parts": parts}), encoding="utf-8")
+        script = (f"const {{renderMop}} = require({json.dumps(str(js))});"
+                  f"const d = require({json.dumps(str(data))});"
+                  "process.stdout.write(renderMop(d.meta, d.parts, 'scope'));")
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        assert out == render_mop(meta, parts, selection="scope"), f"case {i}"
+
+
+def test_diagram_page_embeds_details_and_exports(tmp_path):
+    import json
+    import re
+    raw = tmp_path / "raw"
+    snapshot().write(raw)
+    ips = tmp_path / "ips.txt"
+    ips.write_text(f"{DEAD}\n{DEAD2}\n", encoding="utf-8")
+    assert main(["diagram", "--from-raw", str(raw), "--ips", str(ips), "-o", str(tmp_path / "imp")]) == 0
+    page = (tmp_path / "imp" / "f5_dns_topology.html").read_text(encoding="utf-8")
+    data = json.loads(re.search(r'<script type="application/json" id="f5data">(.*?)</script>', page, re.S).group(1))
+    assert 'id="btn-mop"' in page and 'id="btn-report"' in page and 'class="sel"' in page
+    member = "m|a|/Common/p_mixed|/Common/LTM1:/Common/vs_dead"
+    rows = dict(data["info"][member]["rows"])
+    assert rows["Plan"] == "DELETE" and rows["IP:port"] == "198.51.100.10:443"
+    titles = [g["title"] for g in data["groups"]]
+    gone, half = titles.index("/Common/gone.example.com"), titles.index("/Common/half.example.com")
+    assert data["groups"][gone]["unit"] == data["groups"][half]["unit"] is not None
+    assert "selected together with /Common/half.example.com" in page
+    assert "[REMOVE] 198.51.100.10:443" in data["groups"][gone]["report"]
+    # plain diagram: details + report, but no MOP export
+    assert main(["diagram", "--from-raw", str(raw), "-o", str(tmp_path / "plain")]) == 0
+    plain = (tmp_path / "plain" / "f5_dns_topology.html").read_text(encoding="utf-8")
+    assert 'id="btn-mop"' not in plain and 'id="btn-report"' in plain and '"info":{' in plain
+
+
+def test_shipped_decom_demo_runs(tmp_path):
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "examples"
+    out = tmp_path / "demo"
+    assert main(["decom", "--from-raw", str(root / "raw_decom_simulated"),
+                 "--ips", str(root / "retired_ips_SIMULATED.txt"), "-o", str(out)]) == 0
+    mop = (out / "MOP_F5DNS.txt").read_text(encoding="utf-8")
+    assert "tmsh delete gtm wideip a /Common/legacy.example.com" in mop
+    assert "tmsh modify gtm wideip a /Common/portal.example.com last-resort-pool none" in mop
+    assert "203.0.113.77" in mop   # listed as not referenced in GTM

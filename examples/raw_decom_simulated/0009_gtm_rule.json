@@ -1,0 +1,9 @@
+{
+  "collection_id": "decom-demo",
+  "key": "gtm_rule",
+  "data": [
+    {
+      "fullPath": "/Common/rule_acl"
+    }
+  ]
+}

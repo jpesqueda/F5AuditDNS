@@ -1,0 +1,35 @@
+{
+  "collection_id": "decom-demo",
+  "key": "gtm_wideip_a",
+  "data": [
+    {
+      "fullPath": "/Common/shop.example.com",
+      "poolLbMode": "round-robin",
+      "rules": [
+        "/Common/rule_acl"
+      ]
+    },
+    {
+      "fullPath": "/Common/legacy.example.com",
+      "poolLbMode": "round-robin",
+      "rules": [
+        "/Common/rule_acl"
+      ]
+    },
+    {
+      "fullPath": "/Common/api.example.com",
+      "poolLbMode": "round-robin",
+      "rules": [
+        "/Common/rule_acl"
+      ]
+    },
+    {
+      "fullPath": "/Common/portal.example.com",
+      "poolLbMode": "round-robin",
+      "rules": [
+        "/Common/rule_acl"
+      ],
+      "lastResortPool": "a /Common/pool_fallback"
+    }
+  ]
+}

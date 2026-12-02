@@ -1,0 +1,10 @@
+{
+  "collection_id": "decom-demo",
+  "key": "gtm_listener",
+  "data": [
+    {
+      "fullPath": "/Common/listener_dns",
+      "address": "192.0.2.53"
+    }
+  ]
+}

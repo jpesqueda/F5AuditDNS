@@ -2,11 +2,20 @@
 
 Section layout follows the team's MOP template (1. Backups ... 10.B Rollback).
 Every section is filled with the real objects of the plan. Nothing is executed.
+
+The MOP is built in two stages so the HTML diagram can rebuild it for a
+selection of Wide IPs:
+
+* ``mop_parts(plan)`` -> JSON-friendly lists of lines (one "part" per plan or
+  per change unit, see ``decom.change_units``);
+* ``render_mop(meta, parts)`` -> the text. ``static/diagram_simple.js`` contains
+  a line-by-line port of ``render_mop``; tests compare both.
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from .decom import (DELETE, DETACH, KEEP, REVIEW, DecomPlan, cmd_add_member, cmd_create_pool,
                     cmd_create_wideip, cmd_reattach, cmd_remove_members, cmd_wideip_change, safe_id)
@@ -17,175 +26,188 @@ BKP_POOL = "/var/tmp/bkp_pool.txt"
 FENCE = "```"
 
 
-def _block(lines: list[str]) -> list[str]:
-    return [FENCE, *(lines or ["# Not applicable to this change"]), FENCE, ""]
+def mop_meta(plan: DecomPlan, generated: str | None = None) -> dict[str, Any]:
+    """Header values that do not depend on the selection."""
+    return {
+        "host": plan.model.host,
+        "snapshot": plan.model.collected_at,
+        "change": plan.change_id or "-",
+        "cid": safe_id(plan.change_id),
+        "generated": generated or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "ips_total": len(plan.records),
+        "ips_found": len(plan.records) - len(plan.not_found),
+        "not_found": [r.endpoint for r in plan.not_found],
+        "warnings": list(plan.warnings),
+    }
 
 
-def _grep_any(names: list[str]) -> str:
-    return "|".join(dict.fromkeys(names))
+def mop_parts(plan: DecomPlan) -> dict[str, Any]:
+    """All MOP lines of a plan, grouped by section."""
+    wip_delete = plan.wideips_with(DELETE)
+    wip_detach = plan.wideips_with(DETACH)
+    touched = wip_delete + wip_detach
+    pool_delete = plan.pools_with(DELETE)
+    pools = list(plan.pools)
+    wref = lambda w: f"{w.wideip.rr} {w.wideip.path}"      # noqa: E731
+    pref = lambda p: f"{p.pool.rr} {p.pool.path}"          # noqa: E731
+
+    s3w = []
+    for w in touched:
+        names = list(dict.fromkeys([short(r.path) for r in w.detach] + [w.wideip.fqdn]))
+        s3w += [f'tmsh list gtm rule | grep -i -E "{"|".join(names)}"',
+                f"tmsh list gtm wideip {wref(w)} rules"]
+    r2 = []
+    for pa in pools:
+        members = pa.pool.members if pa.action == DELETE else pa.removed
+        r2.append([cmd_add_member(m) for m in members or []]
+                  + [f"tmsh list gtm pool {pref(pa)} members"])
+    keep_only = [pa for pa in plan.pools_with(KEEP)
+                 if not any(r.key == pa.pool.key for w in touched for r in w.detach)]
+    return {
+        "members": len(plan.members),
+        "wip_delete": [w.wideip.path for w in wip_delete],
+        "wip_detach": [f"{w.wideip.path}  <-  remove {', '.join(short(r.path) for r in w.detach)}"
+                       for w in wip_detach],
+        "pool_delete": [p.pool.path for p in pool_delete],
+        "pool_keep": [f"{p.pool.path}  ({len(p.remaining)} left)" for p in plan.pools_with(KEEP)],
+        "review": [f"Pool {p.pool.path}: {'; '.join(p.reasons)}" for p in plan.pools_with(REVIEW)]
+        + [f"Wide IP {w.wideip.path}: {'; '.join(w.reasons)}" for w in plan.wideips_with(REVIEW)],
+        "bkp_wip": [f"tmsh list gtm wideip {wref(w)}" for w in touched],
+        "bkp_pool": [f"tmsh list gtm pool {pref(p)}" for p in pools],
+        "s2": [c for w in touched for c in (f"tmsh list gtm wideip {wref(w)} all-properties",
+                                             f"tmsh show gtm wideip {wref(w)} detail")],
+        "s3w": s3w,
+        "s3p": [f'tmsh list gtm wideip one-line | grep "{short(p.pool.path)}"' for p in pool_delete],
+        "s4": [c for w in wip_delete for c in cmd_wideip_change(w)],
+        "s5": [c for w in wip_detach for c in cmd_wideip_change(w) + [f"tmsh list gtm wideip {wref(w)} pools"]],
+        "s6": [cmd_remove_members(p) for p in pools],
+        "s7": [c for p in pools for c in (f"tmsh list gtm pool {pref(p)} all-properties",
+                                          f"tmsh show gtm pool {pref(p)} detail")],
+        "s8": [[f'tmsh list gtm wideip one-line | grep "{short(p.pool.path)}"',
+                f'tmsh list gtm rule | grep "{short(p.pool.path)}"',
+                f"tmsh delete gtm pool {pref(p)}"] for p in pool_delete],
+        "r1": [cmd_create_pool(p.pool) for p in pool_delete],
+        "r2": r2,
+        "r3a": [cmd_create_wideip(w.wideip) for w in wip_delete],
+        "r3b": [c for w in wip_detach for c in cmd_reattach(w)],
+        "r3l": [f"tmsh list gtm wideip {wref(w)} pools" for w in touched],
+        "r4w": [f"tmsh show gtm wideip {wref(w)} detail" for w in touched],
+        "r4p": [f"tmsh show gtm pool {pref(p)} detail" for p in pools],
+        "keep_only": len(keep_only),
+    }
+
+
+def _merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for part in parts:
+        for key, value in part.items():
+            if isinstance(value, list):
+                merged.setdefault(key, []).extend(value)
+            else:
+                merged[key] = merged.get(key, 0) + value
+    return merged
+
+
+def render_mop(meta: dict[str, Any], parts: list[dict[str, Any]], *, selection: str = "") -> str:
+    p = _merge(parts)
+    get = lambda k: p.get(k, [])     # noqa: E731
+    out: list[str] = []
+
+    def block(lines: list[str]) -> None:
+        out.extend([FENCE, *(lines or ["# Not applicable to this change"]), FENCE, ""])
+
+    def chunks(items: list[list[str]]) -> list[str]:
+        lines: list[str] = []
+        for i, chunk in enumerate(items):
+            lines += ([""] if i else []) + chunk
+        return lines
+
+    out += ["MOP - IP decommission on BIG-IP DNS (GTM)", "=" * 60,
+            f"Device: {meta['host']}", f"Snapshot: {meta['snapshot']}", f"Change: {meta['change']}",
+            f"Generated: {meta['generated']} by F5AuditDNS (offline, nothing was executed)"]
+    if selection:
+        out.append(f"Scope: {selection}")
+    out += ["", "Summary",
+            f"- IPs in the list: {meta['ips_total']}  (found in GTM: {meta['ips_found']})",
+            f"- Pool members to remove: {p.get('members', 0)}",
+            f"- Wide IPs to delete completely: {len(get('wip_delete'))}",
+            f"- Wide IPs that stay (only a pool is removed): {len(get('wip_detach'))}",
+            f"- Pools to delete completely: {len(get('pool_delete'))}",
+            f"- Pools that stay (only members are removed): {len(get('pool_keep'))}"]
+    if get("review"):
+        out += ["", "MANUAL REVIEW (not included in the delete commands):"] + [f"- {r}" for r in get("review")]
+    if meta["not_found"]:
+        out += ["", "IPs not referenced in GTM (no DNS change needed):", "  " + ", ".join(meta["not_found"])]
+    if meta["warnings"]:
+        out += ["", "Warnings:"] + [f"- {w}" for w in meta["warnings"]]
+    out += ["", "Notes",
+            "- Run on ONE BIG-IP DNS of the sync group; the other members receive the change by sync.",
+            "- Order: Wide IP -> pool from Wide IP -> members -> pool. BIG-IP does not allow deleting a pool",
+            "  that is still assigned to a Wide IP.",
+            "", "Wide IPs to delete:"]
+    out += [f"  {x}" for x in get("wip_delete")] or ["  (none)"]
+    out += ["Wide IPs that stay (the listed pool is removed):"]
+    out += [f"  {x}" for x in get("wip_detach")] or ["  (none)"]
+    out += ["Pools to delete:"]
+    out += [f"  {x}" for x in get("pool_delete")] or ["  (none)"]
+    out += ["Pools that stay (members are removed):"]
+    out += [f"  {x}" for x in get("pool_keep")] or ["  (none)"]
+    out += ["", "", "Procedure"]
+
+    ucs = f"pre_change_{meta['cid']}.ucs" if meta["cid"] else "pre_change.ucs"
+    lines = [f"tmsh save sys ucs /var/local/ucs/{ucs}"]
+    lines += [f"{c} {'>' if i == 0 else '>>'} {BKP_WIDEIP}" for i, c in enumerate(get("bkp_wip"))]
+    lines += [f"{c} {'>' if i == 0 else '>>'} {BKP_POOL}" for i, c in enumerate(get("bkp_pool"))]
+    out += ["1. Backups", ""]
+    block(lines)
+    out += ["2. Verify Wide IP", ""]
+    block(get("s2"))
+    out += ["3. Verify iRules", ""]
+    block(get("s3w") + get("s3p"))
+    out += ["4. Delete Wide IP (only if the whole Wide IP is deleted)", ""]
+    block(get("s4"))
+    out += ["5. Remove pool from Wide IP (the Wide IP stays and only one pool is removed)", ""]
+    block(get("s5"))
+    out += ["6. Remove pool members (partial or full)", ""]
+    block(get("s6"))
+    out += ["7. Verify pool", ""]
+    block(get("s7"))
+    out += ["8. Delete Pool (only if fully deleted)", ""]
+    block(chunks(get("s8")))
+    out += ["9. Save config", ""]
+    block(["tmsh save sys config"])
+
+    out += ["10.A Rollback (commands)",
+            "The order is the reverse of the deletion: pool -> members -> Wide IP. Values (LB mode, order, etc.)",
+            "were taken from the REST snapshot; compare them with the step 1 backup before running them.",
+            "Step 1: Create pool", ""]
+    block(get("r1"))
+    out += ["Step 2: Add members", ""]
+    block(chunks(get("r2")))
+    out += ["Step 3: Create Wide IP / reassign pool", ""]
+    lines = ["# Scenario A (the Wide IP was deleted):"] + (get("r3a") or ["# (none)"])
+    lines += ["", "# Scenario B (the Wide IP still exists, only the pool was removed):"] + (get("r3b") or ["# (none)"])
+    lines += [""] + get("r3l")
+    block(lines)
+    out += ["Step 4: Save and validate", ""]
+    block(["tmsh save sys config"] + get("r4w") + get("r4p"))
+    keep_only = p.get("keep_only", 0)
+    out += ["Scenario C (only members were removed): step 2 and step 4 are enough."
+            + (f" Applies to {keep_only} pool(s) that stay." if keep_only else ""), ""]
+
+    out += ["10.B Rollback - If possible (if the backup files exist)", ""]
+    lines = []
+    if get("bkp_pool"):
+        lines += [f"tmsh load sys config verify merge file {BKP_POOL}", f"tmsh load sys config merge file {BKP_POOL}"]
+    if get("bkp_wip"):
+        lines += [f"tmsh load sys config verify merge file {BKP_WIDEIP}",
+                  f"tmsh load sys config merge file {BKP_WIDEIP}"]
+    block(lines + ["tmsh save sys config"])
+    return "\n".join(out).rstrip() + "\n"
 
 
 def build_mop(plan: DecomPlan) -> str:
-    model = plan.model
-    cid = safe_id(plan.change_id)
-    wip_delete = plan.wideips_with(DELETE)
-    wip_detach = plan.wideips_with(DETACH)
-    touched_wips = wip_delete + wip_detach
-    pool_delete = plan.pools_with(DELETE)
-    pools = [pa for pa in plan.pools]                      # every pool that loses members
-
-    out: list[str] = []
-    add = out.extend
-
-    # ---------------------------------------------------------------- header
-    add([
-        "MOP - IP decommission on BIG-IP DNS (GTM)",
-        "=" * 60,
-        f"Device: {model.host}",
-        f"Snapshot: {model.collected_at}",
-        f"Change: {plan.change_id or '-'}",
-        f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} by F5AuditDNS (offline, nothing was executed)",
-        "",
-        "Summary",
-        f"- IPs in the list: {len(plan.records)}  (found in GTM: {len(plan.records) - len(plan.not_found)})",
-        f"- Pool members to remove: {len(plan.members)}",
-        f"- Wide IPs to delete completely: {len(wip_delete)}",
-        f"- Wide IPs that stay (only a pool is removed): {len(wip_detach)}",
-        f"- Pools to delete completely: {len(pool_delete)}",
-        f"- Pools that stay (only members are removed): {len(plan.pools_with(KEEP))}",
-    ])
-    review_p, review_w = plan.pools_with(REVIEW), plan.wideips_with(REVIEW)
-    if review_p or review_w:
-        add(["", "MANUAL REVIEW (not included in the delete commands):"])
-        add([f"- Pool {p.pool.path}: {'; '.join(p.reasons)}" for p in review_p])
-        add([f"- Wide IP {w.wideip.path}: {'; '.join(w.reasons)}" for w in review_w])
-    if plan.not_found:
-        add(["", "IPs not referenced in GTM (no DNS change needed):",
-             "  " + ", ".join(r.endpoint for r in plan.not_found)])
-    if plan.warnings:
-        add(["", "Warnings:"] + [f"- {w}" for w in plan.warnings])
-    add(["",
-         "Notes",
-         "- Run on ONE BIG-IP DNS of the sync group; the other members receive the change by sync.",
-         "- Order: Wide IP -> pool from Wide IP -> members -> pool. BIG-IP does not allow deleting a pool",
-         "  that is still assigned to a Wide IP.",
-         "", "Wide IPs to delete:"]
-        + ([f"  {w.wideip.path}" for w in wip_delete] or ["  (none)"])
-        + ["Wide IPs that stay (the listed pool is removed):"]
-        + ([f"  {w.wideip.path}  <-  remove {', '.join(short(r.path) for r in w.detach)}"
-            for w in wip_detach] or ["  (none)"])
-        + ["Pools to delete:"] + ([f"  {p.pool.path}" for p in pool_delete] or ["  (none)"])
-        + ["Pools that stay (members are removed):"]
-        + ([f"  {p.pool.path}  ({len(p.remaining)} left)" for p in plan.pools_with(KEEP)] or ["  (none)"])
-        + ["", "", "Procedure"])
-
-    # ---------------------------------------------------------------- 1. backups
-    ucs = f"pre_change_{cid}.ucs" if cid else "pre_change.ucs"
-    lines = [f"tmsh save sys ucs /var/local/ucs/{ucs}"]
-    for n, w in enumerate(touched_wips):
-        lines.append(f"tmsh list gtm wideip {w.wideip.rr} {w.wideip.path} {'>' if n == 0 else '>>'} {BKP_WIDEIP}")
-    for n, pa in enumerate(pools):
-        lines.append(f"tmsh list gtm pool {pa.pool.rr} {pa.pool.path} {'>' if n == 0 else '>>'} {BKP_POOL}")
-    add(["1. Backups", ""] + _block(lines))
-
-    # ---------------------------------------------------------------- 2. verify wide ip
-    lines = []
-    for w in touched_wips:
-        lines += [f"tmsh list gtm wideip {w.wideip.rr} {w.wideip.path} all-properties",
-                  f"tmsh show gtm wideip {w.wideip.rr} {w.wideip.path} detail"]
-    add(["2. Verify Wide IP", ""] + _block(lines))
-
-    # ---------------------------------------------------------------- 3. verify irules
-    lines = []
-    for w in touched_wips:
-        names = [short(r.path) for r in w.detach] + [w.wideip.fqdn]
-        lines += [f'tmsh list gtm rule | grep -i -E "{_grep_any(names)}"',
-                  f"tmsh list gtm wideip {w.wideip.rr} {w.wideip.path} rules"]
-    for pa in pool_delete:
-        lines.append(f'tmsh list gtm wideip one-line | grep "{short(pa.pool.path)}"')
-    add(["3. Verify iRules", ""] + _block(lines))
-
-    # ---------------------------------------------------------------- 4. delete wide ip
-    lines = [c for w in wip_delete for c in cmd_wideip_change(w)]
-    add(["4. Delete Wide IP (only if the whole Wide IP is deleted)", ""] + _block(lines))
-
-    # ---------------------------------------------------------------- 5. detach pool
-    lines = []
-    for w in wip_detach:
-        lines += cmd_wideip_change(w)
-        lines.append(f"tmsh list gtm wideip {w.wideip.rr} {w.wideip.path} pools")
-    add(["5. Remove pool from Wide IP (the Wide IP stays and only one pool is removed)", ""] + _block(lines))
-
-    # ---------------------------------------------------------------- 6. members
-    lines = [cmd_remove_members(pa) for pa in pools]
-    add(["6. Remove pool members (partial or full)", ""] + _block(lines))
-
-    # ---------------------------------------------------------------- 7. verify pool
-    lines = []
-    for pa in pools:
-        lines += [f"tmsh list gtm pool {pa.pool.rr} {pa.pool.path} all-properties",
-                  f"tmsh show gtm pool {pa.pool.rr} {pa.pool.path} detail"]
-    add(["7. Verify pool", ""] + _block(lines))
-
-    # ---------------------------------------------------------------- 8. delete pool
-    lines = []
-    for pa in pool_delete:
-        name = short(pa.pool.path)
-        lines += [f'tmsh list gtm wideip one-line | grep "{name}"',
-                  f'tmsh list gtm rule | grep "{name}"',
-                  f"tmsh delete gtm pool {pa.pool.rr} {pa.pool.path}", ""]
-    add(["8. Delete Pool (only if fully deleted)", ""] + _block(lines[:-1] if lines else []))
-
-    # ---------------------------------------------------------------- 9. save
-    add(["9. Save config", ""] + _block(["tmsh save sys config"]))
-
-    # ---------------------------------------------------------------- 10.A rollback
-    add(["10.A Rollback (commands)",
-         "The order is the reverse of the deletion: pool -> members -> Wide IP. Values (LB mode, order, etc.)",
-         "were taken from the REST snapshot; compare them with the step 1 backup before running them.",
-         "Step 1: Create pool", ""])
-    add(_block([cmd_create_pool(pa.pool) for pa in pool_delete]))
-
-    add(["Step 2: Add members", ""])
-    lines = []
-    for pa in pools:
-        members = pa.pool.members if pa.action == DELETE else pa.removed
-        lines += [cmd_add_member(m) for m in members or []]
-        lines += [f"tmsh list gtm pool {pa.pool.rr} {pa.pool.path} members", ""]
-    add(_block(lines[:-1] if lines else []))
-
-    add(["Step 3: Create Wide IP / reassign pool", ""])
-    lines = ["# Scenario A (the Wide IP was deleted):"]
-    lines += [cmd_create_wideip(w.wideip) for w in wip_delete] or ["# (none)"]
-    lines += ["", "# Scenario B (the Wide IP still exists, only the pool was removed):"]
-    lines += [c for w in wip_detach for c in cmd_reattach(w)] or ["# (none)"]
-    lines.append("")
-    lines += [f"tmsh list gtm wideip {w.wideip.rr} {w.wideip.path} pools" for w in touched_wips]
-    add(_block(lines))
-
-    add(["Step 4: Save and validate", ""])
-    lines = ["tmsh save sys config"]
-    lines += [f"tmsh show gtm wideip {w.wideip.rr} {w.wideip.path} detail" for w in touched_wips]
-    lines += [f"tmsh show gtm pool {pa.pool.rr} {pa.pool.path} detail" for pa in pools]
-    add(_block(lines))
-
-    keep_only = [pa.pool.path for pa in plan.pools_with(KEEP)
-                 if not any(r.key == pa.pool.key for w in touched_wips for r in w.detach)]
-    add(["Scenario C (only members were removed): step 2 and step 4 are enough."
-         + (f" Applies to {len(keep_only)} pool(s) that stay." if keep_only else ""), ""])
-
-    # ---------------------------------------------------------------- 10.B merge
-    add(["10.B Rollback - If possible (if the backup files exist)", ""])
-    lines = []
-    if pools:
-        lines += [f"tmsh load sys config verify merge file {BKP_POOL}",
-                  f"tmsh load sys config merge file {BKP_POOL}"]
-    if touched_wips:
-        lines += [f"tmsh load sys config verify merge file {BKP_WIDEIP}",
-                  f"tmsh load sys config merge file {BKP_WIDEIP}"]
-    lines.append("tmsh save sys config")
-    add(_block(lines))
-    return "\n".join(out).rstrip() + "\n"
+    return render_mop(mop_meta(plan), [mop_parts(plan)])
 
 
 def write_mop(plan: DecomPlan, path: str | Path) -> Path:

@@ -3,15 +3,15 @@
   "key": "gtm_datacenter",
   "data": [
     {
-      "name": "DC_GDL",
+      "name": "DC1",
       "partition": "Common",
-      "fullPath": "/Common/DC_GDL",
+      "fullPath": "/Common/DC1",
       "enabled": true
     },
     {
-      "name": "DC_QRO",
+      "name": "DC2",
       "partition": "Common",
-      "fullPath": "/Common/DC_QRO",
+      "fullPath": "/Common/DC2",
       "enabled": true
     }
   ]

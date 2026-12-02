@@ -3,12 +3,12 @@ gtm pool a /Common/pool_app {
     load-balancing-mode round-robin
     monitor /Common/tcp
     members {
-        /Common/GDL-F5:/Common/vs_app {
+        /Common/BIGIP-DC1:/Common/vs_app {
             enabled
             member-order 0
             ratio 1
         }
-        /Common/QRO-F5:/Common/vs_app_backup {
+        /Common/BIGIP-DC2:/Common/vs_app_backup {
             disabled
             member-order 1
             ratio 3

@@ -3,7 +3,7 @@
   "key": "pool_members::a::/Common/pool_retired",
   "data": [
     {
-      "name": "/Common/GDL-F5:/Common/vs_retired",
+      "name": "/Common/BIGIP-DC1:/Common/vs_retired",
       "enabled": true,
       "ratio": 1
     }

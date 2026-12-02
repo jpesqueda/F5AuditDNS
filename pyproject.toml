@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "f5auditdns"
-version = "0.7.0"
+version = "0.7.1"
 description = "Read-only audit, IP-driven decommission planning and diagrams for F5 BIG-IP DNS (GTM/GSLB)"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -35,7 +35,7 @@ f5auditdns = "f5auditdns.cli:main"
 include = ["f5auditdns*"]
 
 [tool.setuptools.package-data]
-f5auditdns = ["static/*.html"]
+f5auditdns = ["static/*.html", "static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

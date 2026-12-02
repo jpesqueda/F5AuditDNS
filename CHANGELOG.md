@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.1] — 2026-12-02
+
+- Diagram: click any object (Wide IP, pool, member, GSLB server, data center) to open a details panel with its
+  settings, health, plan action and REST properties.
+- Diagram: checkbox per Wide IP, "Select visible" / "Clear", and **Export report (.txt)** for the selection.
+- Decommission diagram (`decom`, `diagram --ips`): **Export MOP (.txt)** builds `MOP_F5DNS.txt` for the selected
+  Wide IPs only. Wide IPs that share an affected pool form one change unit and are selected together, so a pool
+  is never deleted while another Wide IP still uses it.
+- The browser MOP is rendered from data computed in Python (`mop_parts` per change unit); tests compare the
+  JavaScript renderer with `render_mop` line by line.
+- Simulated decommission demo (`examples/raw_decom_simulated`, `retired_ips_SIMULATED.txt`,
+  `create_decom_demo.py`) and README screenshot; Contributing section.
+- Sanitized examples and docs for public use: site codes replaced by neutral names (DC1/DC2, BIGIP-DC1/DC2),
+  example domains only, documentation IP ranges in tests; `.gitignore` covers the v0.7 outputs
+  (Excel, MOP, diagram, selection reports).
+
 ## [0.7.0] — 2026-12-01
 
 Based on v0.6.0.

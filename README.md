@@ -2,7 +2,7 @@
 
 Read-only audit, decommission planning and diagrams for **F5 BIG-IP DNS (GTM/GSLB)**.
 
-`v0.7.0` · Python 3.9+ · Windows / Linux / macOS
+`v0.7.1` · Python 3.9+ · Windows / Linux / macOS
 
 F5AuditDNS collects the GSLB configuration through iControl REST (GET only) into an
 offline RAW snapshot. Everything after that runs offline, with no connection to the BIG-IP:
@@ -16,6 +16,10 @@ offline RAW snapshot. Everything after that runs offline, with no connection to 
 | `backup-tmsh` | Read-only `tmsh list` backup over SSH, used for rollback references |
 
 No command changes the BIG-IP. Every `tmsh` change command is written for human review only.
+
+![Decommission diagram: what is deleted, what loses a pool, what stays, with the details panel open](https://raw.githubusercontent.com/jpesqueda/F5AuditDNS/v0.7.1/docs/images/decom_diagram.png)
+
+*Simulated data. Click any object for details; tick Wide IPs and export a MOP or a report for that selection.*
 
 ## Install
 
@@ -41,6 +45,19 @@ f5auditdns diagram --from-raw .\DNS_RAW --filter-file .\wideips.txt -o .\Map
 # Full audit workbook only (IPs from --ip-file / --file in yellow, rollback filled)
 f5auditdns analyze --from-raw .\DNS_RAW --ltm-raw-dir .\LTM_RAW --ip-file .\IPs_Deco.txt
 ```
+
+## Try it without a BIG-IP
+
+The repository ships a simulated snapshot (fictitious names, RFC 5737 IPs) that covers every decommission case:
+
+```powershell
+git clone https://github.com/jpesqueda/F5AuditDNS.git && cd F5AuditDNS
+py -m pip install .
+f5auditdns decom --from-raw examples/raw_decom_simulated --ips examples/retired_ips_SIMULATED.txt -o DECOM_demo --change-id CHG-0001
+```
+
+Open `DECOM_demo/dns01.example.com_F5DNS_diagram.html`, then read `MOP_F5DNS.txt` and the Excel.
+`examples/create_decom_demo.py` rebuilds the demo data.
 
 ## `decom` — DNS decommission by IP
 
@@ -71,6 +88,9 @@ See the [decommission guide](docs/DECOM_GUIDE_EN.md).
 - `--filter NAME_OR_IP` (repeatable) and `--filter-file FILE` (TXT/CSV/XLSX) accept Wide IPs, pools, servers, virtual servers, data centers or IPs. Every Wide IP that touches a match is drawn complete.
 - Outputs `f5_dns_topology.html`, `.json` and `.mmd` (Mermaid, for Confluence/GitHub/Markdown). Use `--format html|json|mermaid` to write only one of them.
 - `--ips FILE` draws the decommission impact: summary cards and DELETE / REMOVE POOL / KEEP labels.
+- Click any object to see its details (settings, health, plan action, REST properties) in a side panel.
+- Tick Wide IPs and use **Export report (.txt)**; in decommission mode **Export MOP (.txt)** writes a MOP for the
+  selection only. Wide IPs sharing an affected pool are selected together.
 - `--style explorer` keeps the previous full interactive explorer. See the [Diagram guide](docs/DIAGRAM_GUIDE_EN.md).
 
 ## Safety
@@ -79,6 +99,15 @@ See the [decommission guide](docs/DECOM_GUIDE_EN.md).
 - iRule text and credential-like fields are not written to the RAW snapshot.
 - A matched IP, a yellow cell or a `DELETE` action is a proposal for review, not an approval.
 - Rollback is only exact with the phase-0 backup / UCS; the rebuilt commands are a fallback.
+
+## Contributing
+
+Issues and pull requests are welcome: bug reports, TMOS version differences, new checks or report ideas.
+
+- Never attach real RAW snapshots, Excel files, MOPs or diagrams to an issue: they contain your object names and IPs.
+  Reproduce with the simulated examples, or replace names with `example.com` and IPs with RFC 5737 ranges
+  (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`).
+- Run `python -m pytest -q` before opening a pull request; CI runs on Windows and Linux with Python 3.9 and 3.12.
 
 ## Docs
 

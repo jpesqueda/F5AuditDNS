@@ -72,10 +72,10 @@ def test_one_virtual_used_in_multiple_pools():
     extra = {'name': 'pool_shared', 'fullPath': '/Common/pool_shared', 'enabled': True}
     snap.datasets['gtm_pool_a'].append(extra)
     snap.datasets['pool_members::a::/Common/pool_shared'] = [
-        {'name': '/Common/GDL-F5:/Common/vs_app', 'enabled': True}]
+        {'name': '/Common/BIGIP-DC1:/Common/vs_app', 'enabled': True}]
     snap.meta['endpoint_results']['pool_members::a::/Common/pool_shared'] = 'OK'
     a = analyze(snap)
-    v = next(v for v in a.virtuals if v['Server'] == '/Common/GDL-F5' and v['Virtual Server'] == '/Common/vs_app')
+    v = next(v for v in a.virtuals if v['Server'] == '/Common/BIGIP-DC1' and v['Virtual Server'] == '/Common/vs_app')
     assert v['Current Pool Reference Count'] == 2
     assert 'REMOVE 2 POOL MEMBER' in v['VS Cleanup Action']
     assert 'pool_shared' in v['Current Pool References']
@@ -83,7 +83,7 @@ def test_one_virtual_used_in_multiple_pools():
 
 def test_auto_discovery_requires_review():
     a = audited()
-    v = next(v for v in a.virtuals if v['Server'] == '/Common/QRO-F5')
+    v = next(v for v in a.virtuals if v['Server'] == '/Common/BIGIP-DC2')
     assert 'AUTO DISCOVERY' in v['VS Cleanup Action']
 
 
