@@ -238,7 +238,7 @@ def test_diagram_filter_by_server_pool_and_ip(tmp_path):
     assert [g.wideip.fqdn for g in build_groups(model, ["p_mixed"])] == ["keep.example.com"]
     assert {g.wideip.fqdn for g in build_groups(model, [f"{DEAD}:80"])} == {"gone.example.com"}
     assert len(build_groups(model)) == 4
-    mmd = render_mermaid(model, build_groups(model, ["keep.example.com"]), tmp_path / "x.mmd").read_text()
+    mmd = render_mermaid(model, build_groups(model, ["keep.example.com"]), tmp_path / "x.mmd").read_text(encoding="utf-8")
     assert mmd.startswith("flowchart LR") and "10.0.0.99:443 · vs_live" in mmd
 
 

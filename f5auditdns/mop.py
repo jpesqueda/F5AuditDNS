@@ -191,5 +191,6 @@ def build_mop(plan: DecomPlan) -> str:
 def write_mop(plan: DecomPlan, path: str | Path) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(build_mop(plan), encoding="utf-8", newline="\n")
+    with target.open("w", encoding="utf-8", newline="\n") as handle:  # LF on every OS; Python 3.9 compatible
+        handle.write(build_mop(plan))
     return target
