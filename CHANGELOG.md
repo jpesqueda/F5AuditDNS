@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.7.0] — 2026-12-01
+
+Based on v0.6.0.
+
+- New `decom` command. From a list of IPs already retired on the LTMs it writes exactly three files:
+  `<hostname>_F5auditdns.xlsx` (the full audit workbook, retired IPs in yellow, rollback columns filled),
+  `MOP_F5DNS.txt` (backups, checks, delete Wide IP / remove pool from Wide IP / members / pools, save,
+  rollback 10.A commands and 10.B `load sys config verify merge`) and `<hostname>_F5DNS_diagram.html`.
+- Plan rules: members removed; empty pools deleted; Wide IPs left without pools deleted; Wide IPs that keep
+  other pools only lose the dead pool (`pools delete`, `pools-cname delete`, `last-resort-pool none`).
+  iRule/topology mentions and distributed-apps go to REVIEW and keep the dependent objects.
+- Rollback columns in the audit workbook (Wide IP, pool, member, DNS Chains, Pool Impact, GSLB VS) are now
+  rebuilt from the REST snapshot when no `--tmsh-backup-dir` is given; `analyze` defaults to
+  `<hostname>_F5auditdns.xlsx` and also highlights `--ip-file` IPs in yellow.
+- `diagram`: new default `--style simple` (static Wide IP → Pool → Member → Server → DC blocks), `--filter` /
+  `--filter-file`, `--ips` impact view (summary cards, DELETE / REMOVE POOL / KEEP) and Mermaid export.
+  `--style explorer` keeps the previous viewer.
+- English only: CLI help, MOP, diagram and documentation. Spanish duplicates (`*_ES.md`, README_ES, CHANGELOG_ES,
+  PROJECT_CONTEXT_ES) removed; shorter README, decommission guide; stale release-note drafts removed.
+
 ## [0.5.4] — 2026-11-24 (development; awaiting CI and PyPI release)
 
 - Make **Focused View** the default for large GSLB maps: one Wide IP and its dependency chain at a readable zoom, with a 25-entry paginated Service Explorer.

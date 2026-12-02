@@ -1,4 +1,4 @@
-include README.md README_ES.md LICENSE NOTICE.md CHANGELOG.md CHANGELOG_ES.md PROJECT_CONTEXT.md PROJECT_CONTEXT_ES.md
+include README.md LICENSE NOTICE.md CHANGELOG.md PROJECT_CONTEXT.md
 recursive-include docs *.md
 recursive-include examples *.json *.py *.txt *.csv
 recursive-include tests *.py

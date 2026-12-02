@@ -11,7 +11,7 @@ from pathlib import Path
 from f5auditdns.collector import Snapshot
 
 ROOT = Path(__file__).resolve().parent
-source = Snapshot.read(ROOT / "raw_simulado")
+source = Snapshot.read(ROOT / "raw_simulated")
 source.meta["collection_id"] = "simulated-dns-cleanup-2026-v02"
 source.meta["host"] = "dns01.example.test"
 source.meta["device_hostname"] = "dns01.example.test"
@@ -43,9 +43,9 @@ for key in ["pool_members::a::/Common/pool_retired", "pool_members::a::/Common/p
     source.meta["endpoint_paths"][key] = "simulated"
 source.meta["success_count"] = sum(x == "OK" for x in source.meta["endpoint_results"].values())
 source.meta["warning_count"] = sum(x != "OK" for x in source.meta["endpoint_results"].values())
-source.write(ROOT / "raw_cleanup_simulado")
+source.write(ROOT / "raw_cleanup_simulated")
 
-ltm = ROOT / "ltm_raw_gdl_simulado"
+ltm = ROOT / "ltm_raw_gdl_simulated"
 ltm.mkdir(exist_ok=True)
 (ltm / "_meta.json").write_text(json.dumps({
     "host": "ltm-gdl.example.test", "collected_at": "2026-11-11T20:05:00+00:00",

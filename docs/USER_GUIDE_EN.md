@@ -1,6 +1,6 @@
 # F5AuditDNS — Read-only BIG-IP DNS / GSLB Cleanup Auditor
 
-**Version:** `0.5.4` (development package; awaiting CI/release)  
+**Version:** `0.7.0` · IP decommission: [DECOM_GUIDE_EN.md](DECOM_GUIDE_EN.md)  
 **Requirements:** Python 3.9+, Windows / Linux / macOS  
 **Project:** https://github.com/jpesqueda/F5AuditDNS
 
@@ -177,8 +177,8 @@ All original report columns stay in place; new attributes are appended to corres
 ## Example report from fabricated fixtures
 
 ```powershell
-f5auditdns analyze --from-raw .\examples\raw_cleanup_simulado `
-  --ltm-raw-dir .\examples\ltm_raws_multi_simulado `
+f5auditdns analyze --from-raw .\examples\raw_cleanup_simulated `
+  --ltm-raw-dir .\examples\ltm_raws_multi_simulated `
   --freed-ip-file .\examples\decommissioned_ips_SIMULATED.txt `
   -o .\DNS_Cleanup_SIMULATED.xlsx
 ```

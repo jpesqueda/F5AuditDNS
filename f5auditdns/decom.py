@@ -1,0 +1,339 @@
+"""IP-driven decommission plan for BIG-IP DNS (GTM).
+
+Input: a RAW snapshot plus a list of IPs that were already retired on the LTMs.
+Output: an ordered, reviewable plan. Nothing is executed.
+
+Rules
+-----
+1. Every GSLB pool member whose virtual-server destination matches an IP in the
+   list is removed (``modify gtm pool ... members delete``).
+2. A pool left with zero members is deleted, unless something else may still
+   use it (iRule text, topology record, or a Wide IP that must be kept).
+3. A Wide IP is deleted when *all* of its pools (incl. CNAME and last-resort
+   pools) are deleted. If it still has other pools, only the dead pool
+   references are detached.
+
+Execution order (see mop.py) follows TMOS dependencies: a pool that is still
+referenced by a Wide IP cannot be deleted, so Wide IPs are deleted/detached
+before the empty pools are deleted.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Iterable
+
+from .freedip import FreedIPRecord
+from .model import GslbModel, Member, Pool, PoolRef, WideIP, text_references
+
+# --------------------------------------------------------------------------- plan objects
+
+KEEP, DELETE, DETACH, REVIEW = "KEEP", "DELETE", "DETACH", "REVIEW"
+
+
+@dataclass
+class MemberAction:
+    member: Member
+    source: str                     # where the IP came from (file/line)
+
+
+@dataclass
+class PoolAction:
+    pool: Pool
+    removed: list[Member]
+    remaining: list[Member]
+    action: str = KEEP              # KEEP (modify only) | DELETE | REVIEW (left empty)
+    reasons: list[str] = field(default_factory=list)
+
+
+@dataclass
+class WideIPAction:
+    wideip: WideIP
+    detach: list[PoolRef]
+    remaining: list[PoolRef]
+    action: str = DETACH            # DETACH | DELETE | REVIEW
+    reasons: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DecomPlan:
+    model: GslbModel
+    change_id: str
+    records: list[FreedIPRecord]
+    members: list[MemberAction] = field(default_factory=list)
+    pools: list[PoolAction] = field(default_factory=list)
+    wideips: list[WideIPAction] = field(default_factory=list)
+    ip_hits: dict[str, int] = field(default_factory=dict)       # endpoint -> matched members
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def not_found(self) -> list[FreedIPRecord]:
+        return [r for r in self.records if not self.ip_hits.get(r.endpoint)]
+
+    def pools_with(self, action: str) -> list[PoolAction]:
+        return [p for p in self.pools if p.action == action]
+
+    def wideips_with(self, action: str) -> list[WideIPAction]:
+        return [w for w in self.wideips if w.action == action]
+
+
+# --------------------------------------------------------------------------- planning
+
+def _matches(member: Member, record: FreedIPRecord) -> bool:
+    if not member.ip or member.ip != record.ip:
+        return False
+    if record.port is not None and member.port != record.port:
+        return False
+    if record.route_domain is not None and (member.route_domain or 0) != record.route_domain:
+        return False
+    return True
+
+
+def _pool_blockers(model: GslbModel, pool: Pool) -> list[str]:
+    reasons = []
+    for rule, text in model.rules.items():
+        if text_references(text, pool.path):
+            reasons.append(f"Mentioned in iRule {rule}")
+    if any(text_references(record, pool.path) for record in model.topology):
+        reasons.append("Mentioned in a GTM topology record")
+    return reasons
+
+
+def _wideip_blockers(model: GslbModel, wip: WideIP) -> list[str]:
+    reasons = []
+    for app, wideips in model.distributed_apps.items():
+        if any(w in (wip.path, wip.fqdn) for w in wideips):
+            reasons.append(f"Member of distributed-app {app}")
+    for rule, text in model.rules.items():
+        if text_references(text, wip.path):
+            reasons.append(f"Mentioned in iRule {rule}")
+    return reasons
+
+
+def build_plan(model: GslbModel, records: Iterable[FreedIPRecord], *,
+               change_id: str = "") -> DecomPlan:
+    records = list(records)
+    plan = DecomPlan(model=model, change_id=change_id, records=records)
+    if model.missing:
+        plan.warnings.append("Incomplete snapshot datasets: " + ", ".join(model.missing[:15]))
+    unknown = sum(w.pools is None for w in model.wideips.values())
+    if unknown:
+        plan.warnings.append(f"{unknown} Wide IP(s) without a collected pool list (usually Wide IPs with no pools); "
+                             "covered by the step 3 grep.")
+    if model.rules and not any(model.rules.values()):
+        plan.warnings.append(f"{len(model.rules)} GTM iRule(s): the RAW does not store iRule text; "
+                             "step 3 (grep on the device) is the iRule check.")
+
+    # 1) members
+    removed: dict[tuple[str, str], list[Member]] = {}
+    for member in model.members():
+        hit = next((r for r in records if _matches(member, r)), None)
+        if hit is None:
+            continue
+        plan.members.append(MemberAction(member, hit.source))
+        plan.ip_hits[hit.endpoint] = plan.ip_hits.get(hit.endpoint, 0) + 1
+        removed.setdefault((member.rr, member.pool), []).append(member)
+    unmapped = [m for m in model.members() if not m.ip and m.rr in ("a", "aaaa")]
+    if unmapped:
+        plan.warnings.append(f"{len(unmapped)} A/AAAA pool member(s) have no resolvable IP and cannot be matched; "
+                             "check the Pool Members sheet (empty Destination IP).")
+
+    # 2) pools
+    actions: dict[tuple[str, str], PoolAction] = {}
+    for key, gone in removed.items():
+        pool = model.pools[key]
+        remaining = [m for m in pool.members or [] if m not in gone]
+        pa = PoolAction(pool, gone, remaining)
+        if not remaining:
+            blockers = _pool_blockers(model, pool)
+            pa.action, pa.reasons = (REVIEW, blockers) if blockers else (DELETE, [])
+        actions[key] = pa
+
+    # 3) Wide IPs - iterate until stable, because keeping a Wide IP keeps its pools.
+    blocked: dict[tuple[str, str], WideIPAction] = {}
+    while True:
+        deleting = {k for k, a in actions.items() if a.action == DELETE}
+        changed = False
+        wip_actions: list[WideIPAction] = []
+        for wip in model.wideips.values():
+            refs = wip.pools or []
+            detach = [r for r in refs if r.key in deleting]
+            if not detach:
+                continue
+            remaining = [r for r in refs if r.key not in deleting]
+            wa = WideIPAction(wip, detach, remaining)
+            if not remaining:
+                blockers = _wideip_blockers(model, wip)
+                if blockers:
+                    wa.action, wa.reasons = REVIEW, blockers
+                    blocked[wip.key] = wa
+                    for ref in detach:
+                        pa = actions[ref.key]
+                        pa.action = REVIEW
+                        pa.reasons.append(f"Last pool of Wide IP {wip.path}, which is under review")
+                    wa.detach, wa.remaining = [], list(refs)   # nothing is removed from it
+                    changed = True
+                else:
+                    wa.action = DELETE
+            else:
+                wa.action = DETACH
+                only_lr = all(r.kind == "LAST_RESORT" for r in remaining)
+                if only_lr:
+                    wa.reasons.append("Only the last-resort pool remains")
+            wip_actions.append(wa)
+        if not changed:
+            break
+    plan.pools = sorted(actions.values(), key=lambda a: a.pool.path)
+    listed = {wa.wideip.key for wa in wip_actions}
+    wip_actions += [wa for key, wa in blocked.items() if key not in listed]
+    plan.wideips = sorted(wip_actions, key=lambda a: a.wideip.path)
+
+    return plan
+
+
+# --------------------------------------------------------------------------- tmsh helpers
+
+POOL_ATTRS = (
+    "alternateMode", "description", "dynamicRatio", "fallbackIp", "fallbackMode",
+    "limitMaxBps", "limitMaxBpsStatus", "limitMaxConnections", "limitMaxConnectionsStatus",
+    "limitMaxPps", "limitMaxPpsStatus", "loadBalancingMode", "manualResume",
+    "maxAnswersReturned", "minMembersUpMode", "minMembersUpValue", "monitor",
+    "qosHitRatio", "qosHops", "qosKilobytesSecond", "qosLcs", "qosPacketRate", "qosRtt",
+    "qosTopology", "qosVsCapacity", "qosVsScore", "ttl", "verifyMemberAvailability",
+)
+WIDEIP_ATTRS = (
+    "description", "failureRcode", "failureRcodeResponse", "failureRcodeTtl",
+    "minimalResponse", "persistCidrIpv4", "persistCidrIpv6", "persistence",
+    "poolLbMode", "topologyPreferEdns0ClientSubnet", "ttlPersistence",
+)
+MEMBER_ATTRS = ("limitMaxBps", "limitMaxBpsStatus", "limitMaxConnections",
+                "limitMaxConnectionsStatus", "limitMaxPps", "limitMaxPpsStatus")
+
+
+def kebab(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z0-9])", "-", name).lower().replace("ipv-4", "ipv4").replace("ipv-6", "ipv6")
+
+
+def tmsh_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "enabled" if value else "disabled"
+    text = str(value)
+    if text == "" or re.search(r'[\s{}";]', text):
+        return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return text
+
+
+def _attrs(raw: dict[str, Any], names: Iterable[str]) -> list[str]:
+    out = []
+    for key in names:
+        if key in raw and raw[key] not in (None, "", [], {}):
+            if key == "monitor" and raw[key] == "default":
+                continue
+            if key.startswith("limit") and str(raw[key]).lower() in ("0", "disabled", "false"):
+                continue  # TMOS defaults: keep rollback commands short
+            out.append(f"{kebab(key)} {tmsh_value(raw[key])}")
+    return out
+
+
+def _member_opts(m: Member) -> str:
+    opts = [f"member-order {m.order}"]
+    if m.ratio != 1:
+        opts.append(f"ratio {m.ratio}")
+    opts += _attrs(m.raw, MEMBER_ATTRS)
+    if m.disabled:
+        opts.append("disabled")
+    return " ".join(opts)
+
+
+def _ref_opts(r: PoolRef) -> str:
+    return f"order {r.order}" + (f" ratio {r.ratio}" if r.ratio != 1 else "")
+
+
+def _disabled(raw: dict[str, Any]) -> bool:
+    return raw.get("disabled") is True or raw.get("enabled") is False
+
+
+# --- change commands -------------------------------------------------------------
+
+def cmd_remove_members(pa: PoolAction) -> str:
+    names = " ".join(m.name for m in pa.removed)
+    return f"tmsh modify gtm pool {pa.pool.rr} {pa.pool.path} members delete {{ {names} }}"
+
+
+def cmd_wideip_change(wa: WideIPAction) -> list[str]:
+    """Delete the Wide IP, or detach only the pools that are being deleted."""
+    w = wa.wideip
+    if wa.action == DELETE:
+        return [f"tmsh delete gtm wideip {w.rr} {w.path}"]
+    cmds = []
+    pools = [r.path for r in wa.detach if r.kind == "POOL"]
+    cname = [r.path for r in wa.detach if r.kind == "CNAME_POOL"]
+    if pools:
+        cmds.append(f"tmsh modify gtm wideip {w.rr} {w.path} pools delete {{ {' '.join(pools)} }}")
+    if cname:
+        cmds.append(f"tmsh modify gtm wideip {w.rr} {w.path} pools-cname delete {{ {' '.join(cname)} }}")
+    if any(r.kind == "LAST_RESORT" for r in wa.detach):
+        cmds.append(f"tmsh modify gtm wideip {w.rr} {w.path} last-resort-pool none")
+    return cmds
+
+
+# --- rollback commands (rebuilt from the REST snapshot) --------------------------
+
+def cmd_create_pool(pool: Pool) -> str:
+    """Create the pool with its settings; members are added separately."""
+    parts = _attrs(pool.raw, POOL_ATTRS)
+    if _disabled(pool.raw):
+        parts.append("disabled")
+    return f"tmsh create gtm pool {pool.rr} {pool.path}" + (" " + " ".join(parts) if parts else "")
+
+
+def cmd_add_member(m: Member) -> str:
+    return f"tmsh modify gtm pool {m.rr} {m.pool} members add {{ {m.name} {{ {_member_opts(m)} }} }}"
+
+
+def cmd_restore_pool(pool: Pool) -> list[str]:
+    return [cmd_create_pool(pool)] + [cmd_add_member(m) for m in pool.members or []]
+
+
+def cmd_create_wideip(w: WideIP) -> str:
+    parts = _attrs(w.raw, WIDEIP_ATTRS)
+    refs = w.pools or []
+    pools = [r for r in refs if r.kind == "POOL"]
+    cname = [r for r in refs if r.kind == "CNAME_POOL"]
+    lr = [r for r in refs if r.kind == "LAST_RESORT"]
+    if pools:
+        parts.append("pools add { " + " ".join(f"{r.path} {{ {_ref_opts(r)} }}" for r in pools) + " }")
+    if cname:
+        parts.append("pools-cname add { " + " ".join(f"{r.path} {{ {_ref_opts(r)} }}" for r in cname) + " }")
+    if lr:
+        parts.append(f"last-resort-pool {lr[0].rr} {lr[0].path}")
+    aliases = w.raw.get("aliases")
+    if isinstance(aliases, list) and aliases:
+        parts.append("aliases add { " + " ".join(map(str, aliases)) + " }")
+    rules = w.raw.get("rules")
+    if isinstance(rules, list) and rules:
+        parts.append("rules { " + " ".join(map(str, rules)) + " }")
+    if _disabled(w.raw):
+        parts.append("disabled")
+    return f"tmsh create gtm wideip {w.rr} {w.path}" + (" " + " ".join(parts) if parts else "")
+
+
+def cmd_reattach(wa: WideIPAction) -> list[str]:
+    w = wa.wideip
+    cmds = []
+    pools = [r for r in wa.detach if r.kind == "POOL"]
+    cname = [r for r in wa.detach if r.kind == "CNAME_POOL"]
+    if pools:
+        cmds.append(f"tmsh modify gtm wideip {w.rr} {w.path} pools add {{ "
+                    + " ".join(f"{r.path} {{ {_ref_opts(r)} }}" for r in pools) + " }")
+    if cname:
+        cmds.append(f"tmsh modify gtm wideip {w.rr} {w.path} pools-cname add {{ "
+                    + " ".join(f"{r.path} {{ {_ref_opts(r)} }}" for r in cname) + " }")
+    for r in wa.detach:
+        if r.kind == "LAST_RESORT":
+            cmds.append(f"tmsh modify gtm wideip {w.rr} {w.path} last-resort-pool {r.rr} {r.path}")
+    return cmds
+
+
+def safe_id(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", text).strip("._")

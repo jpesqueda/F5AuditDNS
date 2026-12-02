@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from f5auditdns.collector import Snapshot, RECORD_TYPES, now
 
-out = Path(__file__).with_name("raw_simulado")
+out = Path(__file__).with_name("raw_simulated")
 if any(out.iterdir()):
     raise SystemExit(f"{out} must be empty; avoid overwriting previous evidence")
 

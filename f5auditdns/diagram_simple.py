@@ -1,0 +1,380 @@
+"""Simple, static GSLB diagram: one block per Wide IP, five fixed columns.
+
+    Wide IP  ->  Pool  ->  Pool member (VS + IP:port)  ->  GSLB Server  ->  Data Center
+
+No physics, no expand/collapse: what you filter is what you see. The same data
+can be exported as Mermaid (``flowchart LR``) for Confluence/GitHub/Markdown.
+"""
+from __future__ import annotations
+
+import html
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterable
+
+from .freedip import _parse_token, _values
+from .model import GslbModel, Member, Pool, WideIP, short
+
+
+@dataclass
+class Group:
+    wideip: WideIP | None
+    pools: list[Pool]
+    matched: set[str] = field(default_factory=set)   # node ids that matched the filter
+
+
+# --------------------------------------------------------------------------- filtering
+
+def load_filter_terms(values: Iterable[str] = (), files: Iterable[str] = ()) -> list[str]:
+    terms: list[str] = []
+    for v in values:
+        terms += [t for t in re.split(r"[\s,;]+", str(v)) if t]
+    for f in files:
+        path = Path(f)
+        if not path.is_file():
+            raise ValueError(f"Filter file not found: {path}")
+        terms += [str(t).strip() for _, t in _values(path) if str(t).strip()]
+    return list(dict.fromkeys(terms))
+
+
+def _same(term: str, path: str) -> bool:
+    t, p = term.casefold(), str(path).casefold()
+    return bool(p) and (t == p or t == p.rsplit("/", 1)[-1])
+
+
+def nid(kind: str, *parts: str) -> str:
+    return kind + "|" + "|".join(parts)
+
+
+def member_match(term: str, m: Member, model: GslbModel) -> bool:
+    ip = _parse_token(term)
+    if ip:
+        addr, port, rd = ip
+        return m.ip == addr and (port is None or m.port == port) and (rd is None or (m.route_domain or 0) == rd)
+    return (_same(term, m.name) or _same(term, m.virtual) or _same(term, m.server)
+            or _same(term, model.datacenter_of(m.server)))
+
+
+def build_groups(model: GslbModel, terms: list[str] | None = None) -> list[Group]:
+    """Groups for every Wide IP touched by a term (or all Wide IPs if no terms)."""
+    groups: list[Group] = []
+    used_pools: set[tuple[str, str]] = set()
+    for wip in sorted(model.wideips.values(), key=lambda w: (w.path, w.rr)):
+        pools = [model.pools[r.key] for r in (wip.pools or []) if r.key in model.pools]
+        pools = list({p.key: p for p in pools}.values())
+        used_pools.update(p.key for p in pools)
+        g = Group(wip, pools)
+        if terms:
+            for t in terms:
+                if _same(t, wip.path):
+                    g.matched.add(nid("w", wip.rr, wip.path))
+                for p in pools:
+                    if _same(t, p.path):
+                        g.matched.add(nid("p", p.rr, p.path))
+                    for m in p.members or []:
+                        if member_match(t, m, model):
+                            g.matched.add(nid("m", p.rr, p.path, m.name))
+            if not g.matched:
+                continue
+        groups.append(g)
+    # Pools not referenced by any Wide IP are shown only when explicitly matched.
+    for key, pool in sorted(model.pools.items()):
+        if key in used_pools or not terms:
+            continue
+        g = Group(None, [pool])
+        for t in terms:
+            if _same(t, pool.path):
+                g.matched.add(nid("p", pool.rr, pool.path))
+            for m in pool.members or []:
+                if member_match(t, m, model):
+                    g.matched.add(nid("m", pool.rr, pool.path, m.name))
+        if g.matched:
+            groups.append(g)
+    return groups
+
+
+# --------------------------------------------------------------------------- layout
+
+COLS = [("Wide IP", 20, 280), ("Pool", 330, 280), ("Pool member  (IP:port · VS)", 640, 330),
+        ("GSLB Server", 1000, 230), ("Data Center", 1260, 160)]
+ROW, BOX, GAP_TOP = 34, 26, 30
+HEALTH_COLORS = {"AVAILABLE": "#16a34a", "OFFLINE": "#dc2626", "UNAVAILABLE": "#d97706",
+                 "DISABLED": "#64748b", "UNKNOWN": "#94a3b8", "NOT OBSERVED": "#94a3b8"}
+ACTION_STYLE = {"remove": ("#fee2e2", "#dc2626", "DELETE"), "delete": ("#fee2e2", "#dc2626", "DELETE"),
+                "detach": ("#fef3c7", "#b45309", "REMOVE POOL"), "keep": ("#ecfdf5", "#15803d", "KEEP"),
+                "review": ("#ffedd5", "#c2410c", "REVIEW")}
+
+
+def _columns(g: Group, model: GslbModel):
+    cols: list[list[tuple[str, str, str]]] = [[], [], [], [], []]   # (id, label, tooltip)
+    edges: list[tuple[str, str]] = []
+    if g.wideip:
+        w = g.wideip
+        cols[0].append((nid("w", w.rr, w.path), f"{w.fqdn}  [{w.rr.upper()}]", w.path))
+    seen_srv, seen_dc = set(), set()
+    for p in g.pools:
+        pid = nid("p", p.rr, p.path)
+        cols[1].append((pid, short(p.path), p.path))
+        if g.wideip:
+            edges.append((nid("w", g.wideip.rr, g.wideip.path), pid))
+        for m in p.members or []:
+            mid = nid("m", p.rr, p.path, m.name)
+            name = short(m.virtual) or m.name
+            label = f"{m.endpoint} · {name}" if m.endpoint else name
+            cols[2].append((mid, label, m.name))
+            edges.append((pid, mid))
+            if m.server:
+                sid = nid("s", m.server)
+                if sid not in seen_srv:
+                    seen_srv.add(sid)
+                    cols[3].append((sid, short(m.server), m.server))
+                edges.append((mid, sid))
+                dc = model.datacenter_of(m.server)
+                if dc:
+                    did = nid("d", dc)
+                    if did not in seen_dc:
+                        seen_dc.add(did)
+                        cols[4].append((did, short(dc), dc))
+                    if (sid, did) not in edges:
+                        edges.append((sid, did))
+    return cols, edges
+
+
+def _svg_group(g: Group, model: GslbModel, health: dict[str, str], actions: dict[str, str]) -> tuple[str, int]:
+    cols, edges = _columns(g, model)
+    rows = max(1, *(len(c) for c in cols))
+    height = GAP_TOP + rows * ROW + 8
+    pos: dict[str, tuple[float, float, int]] = {}
+    parts = []
+    for (title, x, w), items in zip(COLS, cols):
+        # center short columns vertically in the block
+        offset = (rows - len(items)) * ROW / 2
+        for i, (node, label, tip) in enumerate(items):
+            y = GAP_TOP + offset + i * ROW
+            pos[node] = (x, y, w)
+    for a, b in edges:
+        if a in pos and b in pos:
+            x1, y1, w1 = pos[a]
+            x2, y2, _ = pos[b]
+            sx, sy, ex, ey = x1 + w1, y1 + BOX / 2, x2, y2 + BOX / 2
+            mx = (sx + ex) / 2
+            cls = "edge cut" if actions.get(b) in ("remove", "delete") or actions.get(a) == "delete" else "edge"
+            parts.append(f'<path class="{cls}" d="M{sx},{sy} C{mx},{sy} {mx},{ey} {ex},{ey}"/>')
+    for (title, x, w), items in zip(COLS, cols):
+        for node, label, tip in items:
+            _, y, _ = pos[node]
+            fill, stroke, badge = ACTION_STYLE.get(actions.get(node, ""), ("#ffffff", "#cbd5e1", ""))
+            matched = node in g.matched and node not in actions
+            dot = HEALTH_COLORS.get(health.get(node, ""), "")
+            maxchars = int(w / 7) - (len(badge) + 3 if badge else 2)
+            text = label if len(label) <= maxchars else label[:maxchars - 1] + "…"
+            dash = ' stroke-dasharray="4 3"' if actions.get(node) in ("remove", "delete") else ""
+            hit = " hit" if matched else ""
+            parts.append(
+                f'<g class="node{hit}"><title>{html.escape(tip)}</title>'
+                f'<rect x="{x}" y="{y}" width="{w}" height="{BOX}" rx="5" fill="{fill}" stroke="{stroke}"{dash}/>'
+                + (f'<circle cx="{x + 10}" cy="{y + BOX / 2}" r="4" fill="{dot}"/>' if dot else "")
+                + f'<text x="{x + (20 if dot else 8)}" y="{y + 17}">{html.escape(text)}</text>'
+                + (f'<text class="badge" x="{x + w - 6}" y="{y + 17}" fill="{stroke}">{badge}</text>'
+                   if badge else "") + "</g>")
+    title = g.wideip.path if g.wideip else "Pool without Wide IP"
+    head = f'<text class="gtitle" x="20" y="18">{html.escape(title)}</text>'
+    return head + "".join(parts), height
+
+
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>__TITLE__</title><style>
+body{font:13px system-ui,Segoe UI,Arial,sans-serif;margin:0;color:#0f172a;background:#f8fafc}
+header{position:sticky;top:0;background:#19344d;color:#fff;padding:10px 20px;z-index:2}
+header h1{font-size:16px;margin:0 0 6px} header .meta{opacity:.8;font-size:12px}
+.bar{display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap}
+input{padding:6px 8px;border-radius:5px;border:0;width:340px}
+.legend span{display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:12px}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.cols{display:flex;padding:8px 20px 0;font-weight:600;color:#475569;font-size:12px}
+.group{background:#fff;margin:10px 20px;border:1px solid #e2e8f0;border-radius:8px}
+svg{display:block} .node text{font-size:12px;fill:#0f172a} .badge{font-size:10px!important;font-weight:700;text-anchor:end}
+.node.hit rect{stroke:#2563eb;stroke-width:2.5} .gtitle{font-weight:700;font-size:12px;fill:#19344d}
+.edge{fill:none;stroke:#94a3b8;stroke-width:1.2} .edge.cut{stroke:#dc2626;stroke-dasharray:4 3}
+.hidden{display:none}
+.summary{margin:12px 20px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px}
+.card b{font-size:22px;display:block} .card.del{border-left:5px solid #dc2626}
+.card.mod{border-left:5px solid #d97706} .card.keep{border-left:5px solid #15803d} .card.info{border-left:5px solid #64748b}
+.card details{margin-top:4px;font-size:12px;color:#334155} .card summary{cursor:pointer;color:#2563eb}
+.card li{word-break:break-all}
+</style></head><body><header><h1>__TITLE__</h1><div class="meta">__META__</div>
+<div class="bar"><input id="q" placeholder="Filter by Wide IP, pool, server or IP…" oninput="f()">__SELECT__
+<span id="count"></span><div class="legend">
+<span><i style="background:#16a34a"></i>Available</span><span><i style="background:#dc2626"></i>Offline</span>
+<span><i style="background:#64748b"></i>Disabled</span><span><i style="background:#94a3b8"></i>No data</span>
+<span style="color:#93c5fd">▢ matches the filter</span>__LEGEND__</div></div></header>__SUMMARY__
+<div class="cols">__COLS__</div>__GROUPS__
+<script>function f(){var q=document.getElementById('q').value.toLowerCase(),n=0,
+a=document.getElementById('a'),av=a?a.value:'';
+document.querySelectorAll('.group').forEach(function(g){var s=(!q||g.dataset.t.indexOf(q)>=0)&&(!av||g.dataset.a==av);
+g.classList.toggle('hidden',!s);if(s)n++});document.getElementById('count').textContent=n+' Wide IP(s)'}f()</script>
+</body></html>"""
+
+
+SELECT = ('<select id="a" onchange="f()" style="padding:6px;border-radius:5px;border:0">'
+          '<option value="">All Wide IPs</option><option value="delete">Wide IP is deleted</option>'
+          '<option value="detach">Wide IP stays, a pool is removed</option>'
+          '<option value="members">Only members are removed</option><option value="review">Review</option></select>')
+
+
+def render_simple_html(model: GslbModel, groups: list[Group], output: str | Path, *,
+                       title: str = "F5 DNS - GSLB", health: dict[str, str] | None = None,
+                       actions: dict[str, str] | None = None, note: str = "",
+                       summary_html: str = "") -> Path:
+    health, actions = health or {}, actions or {}
+    blocks = []
+    for g in groups:
+        svg, h = _svg_group(g, model, health, actions)
+        cols, _ = _columns(g, model)
+        search = " ".join(tip for col in cols for _, label, tip in col) + " " + " ".join(
+            label for col in cols for _, label, _ in col)
+        wact = actions.get(nid("w", g.wideip.rr, g.wideip.path), "members") if g.wideip else "members"
+        blocks.append(f'<div class="group" data-a="{wact}" data-t="{html.escape(search.lower())}">'
+                      f'<svg width="1440" height="{h}" viewBox="0 0 1440 {h}">{svg}</svg></div>')
+    cols = "".join(f'<div style="position:absolute;left:{x + 20}px">{t}</div>' for t, x, _ in COLS)
+    legend = ('<span style="color:#fca5a5">▭ delete</span><span style="color:#fcd34d">▭ remove pool</span>'
+              '<span style="color:#86efac">▭ keep</span>' if actions else "")
+    meta = (f"Device: {html.escape(model.host)} · Snapshot: {html.escape(model.collected_at)} · "
+            f"{len(groups)} group(s) · Read only" + (f" · {html.escape(note)}" if note else ""))
+    page = (PAGE.replace("__TITLE__", html.escape(title)).replace("__META__", meta)
+            .replace("__LEGEND__", legend).replace("__SUMMARY__", summary_html)
+            .replace("__SELECT__", SELECT if actions else "")
+            .replace("__COLS__", f'<div style="position:relative;height:16px;width:1440px">{cols}</div>')
+            .replace("__GROUPS__", "\n".join(blocks) or '<p style="padding:20px">No matches.</p>'))
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(page, encoding="utf-8")
+    return target
+
+
+def render_mermaid(model: GslbModel, groups: list[Group], output: str | Path,
+                   actions: dict[str, str] | None = None) -> Path:
+    actions = actions or {}
+    ids: dict[str, str] = {}
+
+    def ref(node: str) -> str:
+        return ids.setdefault(node, f"n{len(ids) + 1}")
+
+    def label(text: str) -> str:
+        return '"' + text.replace('"', "'") + '"'
+
+    lines = ["flowchart LR",
+             "  classDef del fill:#fee2e2,stroke:#dc2626,stroke-dasharray:4 3",
+             "  classDef mod fill:#fef3c7,stroke:#d97706",
+             "  classDef hit stroke:#2563eb,stroke-width:3px"]
+    for gi, g in enumerate(groups, 1):
+        cols, edges = _columns(g, model)
+        lines.append(f'  subgraph g{gi}[{label(g.wideip.fqdn if g.wideip else "Pool without Wide IP")}]')
+        lines.append("    direction LR")
+        for col in cols[:3]:   # Wide IP, pools, members inside the block
+            for node, text, _ in col:
+                lines.append(f"    {ref(node + '#' + str(gi))}[{label(text)}]")
+        lines.append("  end")
+        for col in cols[3:]:   # servers and data centers are shared between blocks
+            for node, text, _ in col:
+                if node not in ids:
+                    lines.append(f"  {ref(node)}[({label(text)})]")
+        for a, b in edges:
+            ka = a if a.startswith(("s|", "d|")) else a + "#" + str(gi)
+            kb = b if b.startswith(("s|", "d|")) else b + "#" + str(gi)
+            cut = actions.get(b) in ("remove", "delete")
+            lines.append(f"  {ref(ka)} {'-.->' if cut else '-->'} {ref(kb)}")
+        for col in cols[:3]:
+            for node, _, _ in col:
+                cls = {"remove": "del", "delete": "del", "detach": "mod"}.get(actions.get(node, ""))
+                if cls:
+                    lines.append(f"  class {ref(node + '#' + str(gi))} {cls}")
+                elif node in g.matched:
+                    lines.append(f"  class {ref(node + '#' + str(gi))} hit")
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return target
+
+
+def health_index(audit) -> dict[str, str]:
+    """Map simple-diagram node ids to the analyzer's Health column."""
+    out: dict[str, str] = {}
+    if audit is None:
+        return out
+    for r in audit.wideips:
+        out[nid("w", r["Type"].lower(), r["Wide IP"])] = r.get("Health", "")
+    for r in audit.pools:
+        out[nid("p", r["Type"].lower(), r["Pool"])] = r.get("Health", "")
+    for r in audit.members:
+        out[nid("m", r["Type"].lower(), r["Pool"], r["Member"])] = r.get("Health", "")
+    for r in audit.servers:
+        out[nid("s", r["Server"])] = r.get("Health", "")
+    return out
+
+
+def decom_actions(plan) -> dict[str, str]:
+    """Node id -> remove/delete/detach/review for the decom impact diagram."""
+    from .decom import DELETE, DETACH, REVIEW
+    out: dict[str, str] = {}
+    for ma in plan.members:
+        m = ma.member
+        out[nid("m", m.rr, m.pool, m.name)] = "remove"
+    for pa in plan.pools:
+        out[nid("p", pa.pool.rr, pa.pool.path)] = {DELETE: "delete", REVIEW: "review"}.get(pa.action, "keep")
+    for wa in plan.wideips:
+        out[nid("w", wa.wideip.rr, wa.wideip.path)] = {DELETE: "delete", DETACH: "detach",
+                                                        REVIEW: "review"}[wa.action]
+    return out
+
+
+def decom_summary_html(plan) -> str:
+    """Cards on top of the impact diagram: what is deleted, detached or kept."""
+    from .decom import DELETE, DETACH, KEEP, REVIEW
+
+    def card(css: str, title: str, items: list[str]) -> str:
+        lis = "".join(f"<li>{html.escape(i)}</li>" for i in items[:500])
+        more = f"<details><summary>show list</summary><ul>{lis}</ul></details>" if items else ""
+        return f'<div class="card {css}"><b>{len(items)}</b>{html.escape(title)}{more}</div>'
+
+    cards = [
+        card("del", "Wide IPs to delete", [w.wideip.path for w in plan.wideips_with(DELETE)]),
+        card("mod", "Wide IPs that stay (a pool is removed)",
+             [f"{w.wideip.path}  ←  {', '.join(short(r.path) for r in w.detach)}" for w in plan.wideips_with(DETACH)]),
+        card("del", "Pools to delete", [p.pool.path for p in plan.pools_with(DELETE)]),
+        card("keep", "Pools that stay (members are removed)",
+             [f"{p.pool.path}  ({len(p.remaining)} left)" for p in plan.pools_with(KEEP)]),
+        card("del", "Pool members to remove", [f"{m.member.endpoint}  {m.member.name}" for m in plan.members]),
+        card("info", "IPs not referenced in GTM", [r.endpoint for r in plan.not_found]),
+    ]
+    review = [f"{p.pool.path}: {'; '.join(p.reasons)}" for p in plan.pools_with(REVIEW)]
+    review += [f"{w.wideip.path}: {'; '.join(w.reasons)}" for w in plan.wideips_with(REVIEW)]
+    if review:
+        cards.append(card("mod", "Manual review", review))
+    return '<div class="summary">' + "".join(cards) + "</div>"
+
+
+def decom_groups(model: GslbModel, plan) -> list[Group]:
+    """Every Wide IP (or orphan pool) that loses at least one member."""
+    return build_groups(model, list(dict.fromkeys(ma.member.name for ma in plan.members)))
+
+
+def write_json(model: GslbModel, groups: list[Group], output: str | Path) -> Path:
+    data = []
+    for g in groups:
+        data.append({"wideIP": g.wideip.path if g.wideip else None,
+                     "type": g.wideip.rr if g.wideip else g.pools[0].rr,
+                     "pools": [{"pool": p.path, "members": [
+                         {"member": m.name, "server": m.server, "virtualServer": m.virtual,
+                          "endpoint": m.endpoint, "dataCenter": model.datacenter_of(m.server),
+                          "disabled": m.disabled} for m in (p.members or [])]} for p in g.pools],
+                     "matched": sorted(g.matched)})
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"schema": "f5auditdns.simple.v1", "device": model.host,
+                                  "collectedUTC": model.collected_at, "groups": data},
+                                 ensure_ascii=False, indent=2), encoding="utf-8")
+    return target

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def fixture_audit():
-    return analyze(Snapshot.read(ROOT / 'examples' / 'raw_cleanup_simulado'))
+    return analyze(Snapshot.read(ROOT / 'examples' / 'raw_cleanup_simulated'))
 
 
 def test_virtual_server_name_is_exact_not_substring():
@@ -127,7 +127,7 @@ def test_cli_search_on_existing_raw_and_file(tmp_path):
     path = tmp_path / 'terms.txt'
     path.write_text('192.0.2.200\n', encoding='utf-8')
     output = tmp_path / 'highlight.xlsx'
-    code = main(['analyze', '--from-raw', str(ROOT / 'examples' / 'raw_cleanup_simulado'),
+    code = main(['analyze', '--from-raw', str(ROOT / 'examples' / 'raw_cleanup_simulated'),
                  '--virtual-server', 'vs_app', '--file', str(path), '-o', str(output)])
     assert code == 0
     book = load_workbook(output, read_only=True)
@@ -158,7 +158,7 @@ def test_no_search_keeps_exact_old_sheet_count(tmp_path):
 def test_search_file_header_only_must_fail(tmp_path):
     path = tmp_path / 'headers.csv'
     path.write_text('IP,Name,Status,Comment\n', encoding='utf-8')
-    code = main(['analyze', '--from-raw', str(ROOT / 'examples' / 'raw_cleanup_simulado'),
+    code = main(['analyze', '--from-raw', str(ROOT / 'examples' / 'raw_cleanup_simulated'),
                  '--file', str(path), '-o', str(tmp_path / 'report.xlsx')])
     assert code == 1
 
@@ -180,9 +180,9 @@ def test_narrative_excel_cells_are_not_search_queries(tmp_path):
     assert {x.value for x in terms} == {'192.0.2.100', 'vs_app'}
 
 
-def test_bilingual_help_and_readme_present():
-    assert 'amarillo' in parser().format_help().lower()
-    assert 'Español' in (ROOT / 'README.md').read_text(encoding='utf-8')
-    assert 'English' in (ROOT / 'README.md').read_text(encoding='utf-8')
-    assert (ROOT / 'docs' / 'USER_GUIDE_ES.md').exists()
+def test_english_help_and_docs_present():
+    help_text = parser().format_help()
+    assert 'yellow' in help_text.lower()
+    assert 'Ejemplos' not in help_text and 'amarillo' not in help_text
+    assert not list(ROOT.glob('*_ES.md')) and not list((ROOT / 'docs').glob('*_ES.md'))
     assert (ROOT / 'docs' / 'USER_GUIDE_EN.md').exists()

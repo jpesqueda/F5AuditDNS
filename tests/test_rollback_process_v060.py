@@ -17,7 +17,7 @@ from f5auditdns.cli import main, parser
 
 ROOT = Path(__file__).resolve().parent.parent
 TM = ROOT / 'examples' / 'tmsh_backup_SIMULATED'
-RAW = ROOT / 'examples' / 'raw_cleanup_simulado'
+RAW = ROOT / 'examples' / 'raw_cleanup_simulated'
 
 
 def audit():

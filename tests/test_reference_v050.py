@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def fixture_snapshot():
-    return Snapshot.read(ROOT / 'examples' / 'raw_cleanup_simulado')
+    return Snapshot.read(ROOT / 'examples' / 'raw_cleanup_simulated')
 
 
 def audited(*tokens):

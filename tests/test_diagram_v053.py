@@ -173,7 +173,7 @@ def test_refuses_html_script_breakout_in_user_supplied_d3(tmp_path):
 
 def test_mock_cli_generates_both_files_without_device(tmp_path):
     output = tmp_path / 'diagram'
-    assert main(['diagram', '--mock', '-o', str(output)]) == 0
+    assert main(['diagram', '--style', 'explorer', '--mock', '-o', str(output)]) == 0
     assert (output/'gtm_topology.json').is_file()
     assert (output/'f5_dns_topology.html').is_file()
     assert json.loads((output/'gtm_topology.json').read_text(encoding='utf-8'))['summary']['partitions'] == 3
@@ -181,7 +181,7 @@ def test_mock_cli_generates_both_files_without_device(tmp_path):
 
 def test_alias_diagram_raw_existing_snapshot(tmp_path):
     target = tmp_path / 'render'
-    assert main(['--diagram', '--raw', str(ROOT/'examples'/'raw_cleanup_simulado'),
+    assert main(['--diagram', '--style', 'explorer', '--raw', str(ROOT/'examples'/'raw_cleanup_simulated'),
                  '--format', 'json', '-o', str(target)]) == 0
     assert (target/'gtm_topology.json').exists()
     assert not (target/'f5_dns_topology.html').exists()
@@ -189,8 +189,8 @@ def test_alias_diagram_raw_existing_snapshot(tmp_path):
 
 def test_existing_snapshot_and_ltm_raw_compatible(tmp_path):
     target = tmp_path / 'render'
-    assert main(['diagram', '--raw', str(ROOT/'examples'/'raw_cleanup_simulado'),
-                 '--ltm-raw-dir', str(ROOT/'examples'/'ltm_raws_multi_simulado'),
+    assert main(['diagram', '--style', 'explorer', '--raw', str(ROOT/'examples'/'raw_cleanup_simulated'),
+                 '--ltm-raw-dir', str(ROOT/'examples'/'ltm_raws_multi_simulated'),
                  '-o', str(target)]) == 0
     data = json.loads((target/'gtm_topology.json').read_text(encoding='utf-8'))
     assert data['summary']['nodes'] > 0
@@ -199,14 +199,14 @@ def test_existing_snapshot_and_ltm_raw_compatible(tmp_path):
 
 def test_no_raw_inspector_excludes_config(tmp_path):
     out = tmp_path / 'x'
-    assert main(['diagram', '--mock', '--no-raw-inspector', '-o', str(out)]) == 0
+    assert main(['diagram', '--style', 'explorer', '--mock', '--no-raw-inspector', '-o', str(out)]) == 0
     data = json.loads((out/'gtm_topology.json').read_text(encoding='utf-8'))
     assert all('Object JSON omitted' in n['raw'].get('_note','') for n in data['nodes'])
 
 
 def test_invalid_options_do_not_create_files(tmp_path):
-    assert main(['diagram', '-o', str(tmp_path/'out')]) == 1
-    assert main(['diagram', '--mock', '--raw', 'some_dir', '-o', str(tmp_path/'out')]) == 1
+    assert main(['diagram', '--style', 'explorer', '-o', str(tmp_path/'out')]) == 1
+    assert main(['diagram', '--style', 'explorer', '--mock', '--raw', 'some_dir', '-o', str(tmp_path/'out')]) == 1
     assert not (tmp_path/'out').exists()
 
 
@@ -237,7 +237,7 @@ def test_tmos_version_is_read_from_existing_sys_version():
 
 def test_user_can_override_device_display_without_changing_raw(tmp_path):
     folder = tmp_path / 'diagram'
-    assert main(['diagram', '--mock', '--device-label', 'dns-alias.example.test', '-o', str(folder)]) == 0
+    assert main(['diagram', '--style', 'explorer', '--mock', '--device-label', 'dns-alias.example.test', '-o', str(folder)]) == 0
     data = json.loads((folder/'gtm_topology.json').read_text(encoding='utf-8'))
     assert data['metadata']['device'] == 'dns-alias.example.test'
     assert data['tree']['label'] == 'dns-alias.example.test'

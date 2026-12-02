@@ -1,12 +1,12 @@
 # Publish F5AuditDNS using GitHub Actions (English)
 
-[Español](PUBLISHING_GITHUB_ACTIONS_ES.md) · [English user guide](USER_GUIDE_EN.md)
+[User guide](USER_GUIDE_EN.md)
 
 This project has three workflows: `.github/workflows/ci.yml` tests pushes and pull requests; `.github/workflows/publish-testpypi.yml` supports manually triggered TestPyPI publishing; `.github/workflows/release.yml` publishes **non-prerelease** GitHub Releases to PyPI using **Trusted Publishing (OIDC)**. The current example development version is `0.5.2`; do **not** create a release until review and TMOS validation are complete.
 
 ## 1. Prepare the repository
 
-Copy the contents of the source package into a development branch and open a pull request. Never commit real BIG-IP RAW snapshots, IP inventories, credentials or UCS archives. Execute `python -m pytest -q`, `python -m build` and `python -m twine check dist/*`. Check that English and Spanish sections are both present in the built wheel's `METADATA` under `Description`/`README.md`.
+Copy the contents of the source package into a development branch and open a pull request. Never commit real BIG-IP RAW snapshots, IP inventories, credentials or UCS archives. Execute `python -m pytest -q`, `python -m build` and `python -m twine check dist/*`. Check that the README is present in the built wheel's `METADATA` under `Description`.
 
 ## 2. Configure GitHub environments
 
@@ -24,9 +24,9 @@ GitHub → Actions → **Publish F5AuditDNS to TestPyPI** → **Run workflow**. 
 
 Once CI and real-TMOS review have passed, set matching versions in `pyproject.toml` and `f5auditdns/__init__.py`, merge to `main`, and create a **non-prerelease** GitHub Release with tag `v0.5.2` for this example. The release workflow checks the tag matches `pyproject.toml`, runs tests, builds and publishes via OIDC. Use a later unused version if 0.5.2 has already been published. Do not publish a GitHub Release before it is approved: it triggers PyPI automatically.
 
-## 6. Verify the bilingual PyPI page
+## 6. Verify the PyPI page
 
-`[project] readme = "README.md"` makes PyPI render the **single README containing English and Spanish**; there is no automatic language-tab switch. Verify English and Español headings, Markdown, code examples and absolute GitHub documentation links on the project page. Metadata classifiers advertise both languages; those classifiers do not translate the text themselves.
+`[project] readme = "README.md"` makes PyPI render the README. Verify headings, Markdown, code examples and absolute GitHub documentation links on the project page.
 
 ## 7. Install after publication
 

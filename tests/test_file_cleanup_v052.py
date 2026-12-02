@@ -6,7 +6,7 @@ from f5auditdns.freedip import load_freed_ips
 from f5auditdns.search import load_search_terms
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / 'examples' / 'raw_cleanup_simulado'
+RAW = ROOT / 'examples' / 'raw_cleanup_simulated'
 
 
 def _run(tmp_path, *flags):
