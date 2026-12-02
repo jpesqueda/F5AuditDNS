@@ -22,7 +22,25 @@ GitHub → Actions → **Publish F5AuditDNS to TestPyPI** → **Run workflow**. 
 
 ## 5. Production release
 
-Once CI and real-TMOS review have passed, set matching versions in `pyproject.toml` and `f5auditdns/__init__.py`, merge to `main`, and create a **non-prerelease** GitHub Release with tag `v0.5.2` for this example. The release workflow checks the tag matches `pyproject.toml`, runs tests, builds and publishes via OIDC. Use a later unused version if 0.5.2 has already been published. Do not publish a GitHub Release before it is approved: it triggers PyPI automatically.
+**One click (recommended).**
+
+1. Bump `version` in `pyproject.toml` and `f5auditdns/__init__.py`, and add a `## [X.Y.Z]` section to `CHANGELOG.md`.
+2. Push the branch and wait for CI to pass.
+3. Open **Actions → Publish F5AuditDNS to PyPI → Run workflow**.
+4. In **Use workflow from**, choose the branch to release, then click **Run workflow**.
+
+The workflow then:
+- refuses to continue if tag `vX.Y.Z` already exists;
+- runs the tests and builds the wheel and sdist;
+- creates tag `vX.Y.Z` and the GitHub release on the exact commit that was tested, with the `CHANGELOG.md` section as notes and the distributions attached;
+- publishes to PyPI through Trusted Publishing (environment `pypi`).
+
+Tick **pre-release** to create only a GitHub pre-release, without publishing to PyPI.
+
+The **Run workflow** button only appears when `release.yml` with `workflow_dispatch` exists on the default branch.
+Publishing stays inside `release.yml` because the PyPI Trusted Publisher is bound to that file name and to the `pypi` environment.
+
+**Manual.** Publish a GitHub release whose tag is exactly `v` + the `pyproject.toml` version. In **Target**, choose the branch that contains that version. The same workflow validates the tag and publishes it.
 
 ## 6. Verify the PyPI page
 

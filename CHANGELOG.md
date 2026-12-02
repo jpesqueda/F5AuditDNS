@@ -10,6 +10,8 @@
   is never deleted while another Wide IP still uses it.
 - The browser MOP is rendered from data computed in Python (`mop_parts` per change unit); tests compare the
   JavaScript renderer with `render_mop` line by line.
+- One-click release: `release.yml` can be run from Actions (`workflow_dispatch`); it tests, builds, creates the
+  `vX.Y.Z` tag and GitHub release from `CHANGELOG.md`, and publishes to PyPI.
 - Simulated decommission demo (`examples/raw_decom_simulated`, `retired_ips_SIMULATED.txt`,
   `create_decom_demo.py`) and README screenshot; Contributing section.
 - Sanitized examples and docs for public use: site codes replaced by neutral names (DC1/DC2, BIGIP-DC1/DC2),
