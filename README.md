@@ -2,7 +2,7 @@
 
 Read-only audit, decommission planning and diagrams for **F5 BIG-IP DNS (GTM/GSLB)**.
 
-`v0.7.1` · Python 3.9+ · Windows / Linux / macOS
+`v0.7.2` · Python 3.9+ · Windows / Linux / macOS
 
 F5AuditDNS collects the GSLB configuration through iControl REST (GET only) into an
 offline RAW snapshot. Everything after that runs offline, with no connection to the BIG-IP:
@@ -17,7 +17,7 @@ offline RAW snapshot. Everything after that runs offline, with no connection to 
 
 No command changes the BIG-IP. Every `tmsh` change command is written for human review only.
 
-![Decommission diagram: what is deleted, what loses a pool, what stays, with the details panel open](https://raw.githubusercontent.com/jpesqueda/F5AuditDNS/v0.7.1/docs/images/decom_diagram.png)
+![Decommission diagram: what is deleted, what loses a pool, what stays, with the details panel open](https://raw.githubusercontent.com/jpesqueda/F5AuditDNS/v0.7.2/docs/images/decom_diagram.png)
 
 *Simulated data. Click any object for details; tick Wide IPs and export a MOP or a report for that selection.*
 
@@ -66,6 +66,7 @@ Rules:
 - Remove every pool member whose GSLB virtual server points to a listed IP (`IP`, `IP:port`, `IP%RD:port`).
 - Delete a pool left empty.
 - Delete a Wide IP left without any pool. A Wide IP that keeps other pools only has the dead pool removed.
+- Remove the GSLB virtual servers of those IPs from their GTM server once no pool uses them. GTM servers left empty are listed, not deleted.
 
 Pools mentioned by iRules or topology, and Wide IPs in a distributed-app, go to **REVIEW** instead of being deleted.
 

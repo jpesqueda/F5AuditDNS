@@ -1,8 +1,9 @@
-# DNS decommission by IP — Guide (v0.7.1)
+# DNS decommission by IP — Guide (v0.7.2)
 
 Use case: servers were already retired on the LTMs and the BIG-IP DNS (GTM) must be
 cleaned up. Remove the pool members that point to those IPs, delete the pools left
-empty, and delete the Wide IPs left without pools.
+empty, delete the Wide IPs left without pools, and remove the GSLB virtual servers
+of those IPs from their GTM server.
 
 `f5auditdns decom` **executes nothing**. From the IP list alone it writes three files:
 
@@ -43,7 +44,7 @@ Click any box to see its details in the side panel.
 
 | Step | Content |
 |------|---------|
-| 1. Backups | UCS + `tmsh list` of every Wide IP and pool touched → `/var/tmp/bkp_wideip.txt`, `/var/tmp/bkp_pool.txt` |
+| 1. Backups | UCS + `tmsh list` of every Wide IP, pool and GTM server touched → `/var/tmp/bkp_wideip.txt`, `/var/tmp/bkp_pool.txt`, `/var/tmp/bkp_server.txt` |
 | 2. Verify Wide IP | `list ... all-properties` and `show ... detail` |
 | 3. Verify iRules | `grep` for the pools and Wide IPs in the iRules, the Wide IP `rules`, and `wideip one-line` |
 | 4. Delete Wide IP | Only Wide IPs left without any pool |
@@ -51,9 +52,10 @@ Click any box to see its details in the side panel.
 | 6. Remove pool members | One `members delete { ... }` per pool |
 | 7. Verify pool | `list` / `show` of every pool touched |
 | 8. Delete Pool | Only the empty pools, each with its `grep` check first |
+| 8.B Remove virtual servers from GTM server | Discovery check, `grep` that no pool still uses each VS, one `virtual-servers delete { ... }` per GTM server |
 | 9. Save config | `tmsh save sys config` |
-| 10.A Rollback | Step 1 create pools → Step 2 members (with `member-order`) → Step 3 Scenario A (create Wide IP) / Scenario B (reassign pool) → Step 4 save and validate. Scenario C: only members were removed |
-| 10.B Rollback | `load sys config verify merge` + `merge` of `bkp_pool.txt`, then of `bkp_wideip.txt` |
+| 10.A Rollback | Step 0 re-add virtual servers → Step 1 create pools → Step 2 members (with `member-order`) → Step 3 Scenario A (create Wide IP) / Scenario B (reassign pool) → Step 4 save and validate. Scenario C: only members were removed |
+| 10.B Rollback | `load sys config verify merge` + `merge` of `bkp_server.txt`, then `bkp_pool.txt`, then `bkp_wideip.txt` |
 
 Steps 4 → 5 → 6 → 8 run in that order because BIG-IP does not allow deleting a pool
 that is still assigned to a Wide IP.
@@ -66,6 +68,8 @@ that is still assigned to a Wide IP.
 | The pool keeps other members | **Kept**: only the members are removed |
 | The pool becomes empty | **Deleted** (step 8), unless an iRule or a topology record mentions it (**REVIEW**) |
 | The Wide IP keeps other pools | **Kept**: only the pool is removed (step 5) |
+| A GSLB virtual server has a listed IP and no pool member uses it anymore | Removed from its GTM server (step 8.B) |
+| A GTM server is left without virtual servers | Listed only; delete it yourself if the device was retired (`tmsh delete gtm server`) |
 | The Wide IP has no pools left | **Deleted** (step 4), unless it belongs to a distributed-app or an iRule mentions it (**REVIEW**; its pools are kept too) |
 
 ## About the rollback

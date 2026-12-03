@@ -468,7 +468,8 @@ def _decom(args: argparse.Namespace) -> int:
                                      note=f"{len(records)} IP(s)")
     print(f"IPs: {len(records)} | not referenced in GTM: {len(plan.not_found)} | members to remove: {len(plan.members)}")
     print(f"Wide IPs: delete {len(plan.wideips_with(DELETE))}, remove pool {len(plan.wideips_with(DETACH))} | "
-          f"Pools: delete {len(plan.pools_with(DELETE))}, keep {len(plan.pools_with(KEEP))}")
+          f"Pools: delete {len(plan.pools_with(DELETE))}, keep {len(plan.pools_with(KEEP))} | "
+          f"GSLB virtual servers to remove: {len(plan.virtuals)}")
     for warning in plan.warnings:
         print(f"WARNING: {warning}")
     print(f"Excel:    {xlsx}")

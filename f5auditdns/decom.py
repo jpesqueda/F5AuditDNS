@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from .freedip import FreedIPRecord
-from .model import GslbModel, Member, Pool, PoolRef, WideIP, text_references
+from .model import GslbModel, Member, Pool, PoolRef, VirtualServer, WideIP, text_references
 
 # --------------------------------------------------------------------------- plan objects
 
@@ -56,6 +56,24 @@ class WideIPAction:
 
 
 @dataclass
+class VirtualAction:
+    """A GSLB virtual server removed from its GTM server (no pool uses it anymore)."""
+    virtual: VirtualServer
+    pools: list[tuple[str, str]]    # pools whose removed members used it ([] = it was already unused)
+    source: str
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.virtual.server, self.virtual.name)
+
+    @property
+    def endpoint(self) -> str:
+        v = self.virtual
+        rd = f"%{v.route_domain}" if v.route_domain not in (None, 0) else ""
+        return f"{v.ip}{rd}" + (f":{v.port}" if v.port is not None else "")
+
+
+@dataclass
 class DecomPlan:
     model: GslbModel
     change_id: str
@@ -63,8 +81,10 @@ class DecomPlan:
     members: list[MemberAction] = field(default_factory=list)
     pools: list[PoolAction] = field(default_factory=list)
     wideips: list[WideIPAction] = field(default_factory=list)
-    ip_hits: dict[str, int] = field(default_factory=dict)       # endpoint -> matched members
+    virtuals: list[VirtualAction] = field(default_factory=list)
+    ip_hits: dict[str, int] = field(default_factory=dict)       # endpoint -> matched objects
     warnings: list[str] = field(default_factory=list)
+    empty_servers: list[str] = field(default_factory=list)      # GTM servers left without any VS
 
     @property
     def not_found(self) -> list[FreedIPRecord]:
@@ -79,12 +99,12 @@ class DecomPlan:
 
 # --------------------------------------------------------------------------- planning
 
-def _matches(member: Member, record: FreedIPRecord) -> bool:
-    if not member.ip or member.ip != record.ip:
+def _matches(obj: Member | VirtualServer, record: FreedIPRecord) -> bool:
+    if not obj.ip or obj.ip != record.ip:
         return False
-    if record.port is not None and member.port != record.port:
+    if record.port is not None and obj.port != record.port:
         return False
-    if record.route_domain is not None and (member.route_domain or 0) != record.route_domain:
+    if record.route_domain is not None and (obj.route_domain or 0) != record.route_domain:
         return False
     return True
 
@@ -188,6 +208,31 @@ def build_plan(model: GslbModel, records: Iterable[FreedIPRecord], *,
     wip_actions += [wa for key, wa in blocked.items() if key not in listed]
     plan.wideips = sorted(wip_actions, key=lambda a: a.wideip.path)
 
+    # 4) GSLB virtual servers with a listed IP that no remaining pool member uses.
+    gone = {id(ma.member) for ma in plan.members}
+    still_used = {(m.server, m.virtual) for m in model.members() if id(m) not in gone}
+    used_by: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for ma in plan.members:
+        keys = used_by.setdefault((ma.member.server, ma.member.virtual), [])
+        if (ma.member.rr, ma.member.pool) not in keys:
+            keys.append((ma.member.rr, ma.member.pool))
+    for key, vs in sorted(model.virtuals.items()):
+        hit = next((r for r in records if _matches(vs, r)), None)
+        if hit is None or key in still_used:
+            continue
+        plan.virtuals.append(VirtualAction(vs, used_by.get(key, []), hit.source))
+        if key not in used_by:      # unused VS: the IP is still "found" in GTM
+            plan.ip_hits[hit.endpoint] = plan.ip_hits.get(hit.endpoint, 0) + 1
+    removing = {va.key for va in plan.virtuals}
+    for server in sorted({va.virtual.server for va in plan.virtuals}):
+        if all(k in removing for k in model.virtuals if k[0] == server):
+            plan.empty_servers.append(server)
+        mode = str((model.servers.get(server) or {}).get("virtualServerDiscovery") or "").lower()
+        if mode.startswith("enabled"):
+            plan.warnings.append(f"GTM server {server} has virtual-server-discovery '{mode}': "
+                                 + ("iQuery may have removed these virtual servers already; "
+                                    if mode == "enabled" else "")
+                                 + "check the first command of step 8.B.")
     return plan
 
 
@@ -335,6 +380,25 @@ def cmd_reattach(wa: WideIPAction) -> list[str]:
     return cmds
 
 
+VS_ATTRS = ("translationAddress", "translationPort", "monitor", "description")
+
+
+def cmd_remove_virtuals(server: str, names: list[str]) -> str:
+    return f"tmsh modify gtm server {server} virtual-servers delete {{ {' '.join(names)} }}"
+
+
+def cmd_add_virtual(v: VirtualServer) -> str:
+    opts = [f"destination {v.destination}"]
+    for key in VS_ATTRS:
+        value = v.raw.get(key)
+        if value in (None, "", "none", 0, "0", "default", "any"):
+            continue
+        opts.append(f"{kebab(key)} {tmsh_value(value)}")
+    if _disabled(v.raw):
+        opts.append("disabled")
+    return f"tmsh modify gtm server {v.server} virtual-servers add {{ {v.name} {{ {' '.join(opts)} }} }}"
+
+
 def safe_id(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "_", text).strip("._")
 
@@ -343,49 +407,79 @@ def safe_id(text: str) -> str:
 
 @dataclass
 class ChangeUnit:
-    """Wide IPs and pools that cannot be changed independently.
+    """Wide IPs, pools and GSLB virtual servers that cannot be changed independently.
 
     Two Wide IPs belong to the same unit when they reference the same affected
     pool: removing that pool's members (or deleting it) changes both, and a pool
     can only be deleted after every Wide IP that uses it is detached/deleted.
+    A virtual server joins the unit of every pool whose members used it, because
+    it can only be removed once none of those members exist.
     """
     pools: list[tuple[str, str]]
     wideips: list[tuple[str, str]]
+    virtuals: list[tuple[str, str]] = field(default_factory=list)
 
 
 def change_units(plan: DecomPlan) -> list[ChangeUnit]:
-    affected = [pa.pool.key for pa in plan.pools]
-    parent = {k: k for k in affected}
+    nodes = [("p", pa.pool.key) for pa in plan.pools] + [("v", va.key) for va in plan.virtuals]
+    parent = {n: n for n in nodes}
 
-    def find(k):
-        while parent[k] != k:
-            parent[k] = parent[parent[k]]
-            k = parent[k]
-        return k
+    def find(n):
+        while parent[n] != n:
+            parent[n] = parent[parent[n]]
+            n = parent[n]
+        return n
+
+    def union(a, b):
+        parent[find(a)] = find(b)
 
     users: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for wip in plan.model.wideips.values():
-        refs = [r.key for r in wip.pools or [] if r.key in parent]
+        refs = [("p", r.key) for r in wip.pools or [] if ("p", r.key) in parent]
         for ref in refs:
-            users.setdefault(ref, []).append(wip.key)
+            users.setdefault(ref[1], []).append(wip.key)
         for a, b in zip(refs, refs[1:]):
-            parent[find(a)] = find(b)
-    units: dict[tuple[str, str], ChangeUnit] = {}
-    for key in affected:
-        unit = units.setdefault(find(key), ChangeUnit([], []))
+            union(a, b)
+    first_orphan: dict[str, Any] = {}
+    for va in plan.virtuals:
+        for pool in va.pools:
+            if ("p", pool) in parent:
+                union(("v", va.key), ("p", pool))
+        if not va.pools:   # unused VSs of one GTM server are removed with one command: one unit
+            node = ("v", va.key)
+            union(node, first_orphan.setdefault(va.virtual.server, node))
+    units: dict[Any, ChangeUnit] = {}
+    for kind, key in nodes:
+        unit = units.setdefault(find((kind, key)), ChangeUnit([], []))
+        if kind == "v":
+            unit.virtuals.append(key)
+            continue
         unit.pools.append(key)
         for wkey in users.get(key, []):
             if wkey not in unit.wideips:
                 unit.wideips.append(wkey)
-    return sorted(units.values(), key=lambda u: (sorted(u.wideips) or [("", "~")])[0][1] + u.pools[0][1])
+
+    def order(u: ChangeUnit) -> str:
+        if u.wideips:
+            return "0" + sorted(w for _, w in u.wideips)[0]
+        if u.pools:
+            return "1" + u.pools[0][1]
+        return "2" + u.virtuals[0][0] + u.virtuals[0][1]
+    return sorted(units.values(), key=order)
 
 
 def restrict(plan: DecomPlan, units: list[ChangeUnit]) -> DecomPlan:
     """The same plan, limited to the given change units."""
     pools = {k for u in units for k in u.pools}
     wips = {k for u in units for k in u.wideips}
+    vss = {k for u in units for k in u.virtuals}
+    # a server is "left empty" by this selection only if all its removed VSs are selected
+    servers = {srv for srv in plan.empty_servers
+               if all(va.key in vss for va in plan.virtuals if va.virtual.server == srv)}
     return DecomPlan(model=plan.model, change_id=plan.change_id, records=plan.records,
                      members=[ma for ma in plan.members if (ma.member.rr, ma.member.pool) in pools],
                      pools=[pa for pa in plan.pools if pa.pool.key in pools],
                      wideips=[wa for wa in plan.wideips if wa.wideip.key in wips],
-                     ip_hits=plan.ip_hits, warnings=plan.warnings)
+                     virtuals=[va for va in plan.virtuals if va.key in vss],
+                     ip_hits=plan.ip_hits, warnings=plan.warnings,
+                     empty_servers=[s for s in plan.empty_servers if s in servers])

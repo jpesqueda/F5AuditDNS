@@ -6,6 +6,11 @@
       "name": "vs_api_443",
       "fullPath": "/Apps/vs_api_443",
       "destination": "198.51.100.20:443"
+    },
+    {
+      "name": "vs_api_8443",
+      "fullPath": "/Apps/vs_api_8443",
+      "destination": "198.51.100.20:8443"
     }
   ]
 }

@@ -8,6 +8,7 @@
 var FENCE = "```";
 var BKP_WIDEIP = "/var/tmp/bkp_wideip.txt";
 var BKP_POOL = "/var/tmp/bkp_pool.txt";
+var BKP_SERVER = "/var/tmp/bkp_server.txt";
 
 function mergeParts(parts) {
   var merged = {};
@@ -24,6 +25,7 @@ function mergeParts(parts) {
 function renderMop(meta, parts, selection) {
   var p = mergeParts(parts);
   var get = function (k) { return p[k] || []; };
+  var uniq = function (k) { return get(k).filter(function (x, i, a) { return a.indexOf(x) === i; }); };
   var out = [];
   var push = function (lines) { Array.prototype.push.apply(out, lines); };
   var block = function (lines) { push([FENCE].concat(lines.length ? lines : ["# Not applicable to this change"], [FENCE, ""])); };
@@ -44,7 +46,8 @@ function renderMop(meta, parts, selection) {
         "- Wide IPs to delete completely: " + get("wip_delete").length,
         "- Wide IPs that stay (only a pool is removed): " + get("wip_detach").length,
         "- Pools to delete completely: " + get("pool_delete").length,
-        "- Pools that stay (only members are removed): " + get("pool_keep").length]);
+        "- Pools that stay (only members are removed): " + get("pool_keep").length,
+        "- GSLB virtual servers to remove from GTM servers: " + (p.vs_count || 0)]);
   if (get("review").length) {
     push(["", "MANUAL REVIEW (not included in the delete commands):"].concat(get("review").map(function (r) { return "- " + r; })));
   }
@@ -62,12 +65,20 @@ function renderMop(meta, parts, selection) {
   push(indent(get("pool_delete")));
   out.push("Pools that stay (members are removed):");
   push(indent(get("pool_keep")));
+  out.push("Virtual servers to remove (GTM server, virtual server, destination):");
+  push(indent(get("vs_list")));
+  if (uniq("empty_srv").length) {
+    push(["GTM servers left without virtual servers (NOT deleted by this MOP; delete them only if the",
+          "device itself was retired: tmsh delete gtm server <server>):"]);
+    push(uniq("empty_srv").map(function (x) { return "  " + x; }));
+  }
   push(["", "", "Procedure"]);
 
   var ucs = meta.cid ? "pre_change_" + meta.cid + ".ucs" : "pre_change.ucs";
   var lines = ["tmsh save sys ucs /var/local/ucs/" + ucs];
   get("bkp_wip").forEach(function (c, i) { lines.push(c + " " + (i === 0 ? ">" : ">>") + " " + BKP_WIDEIP); });
   get("bkp_pool").forEach(function (c, i) { lines.push(c + " " + (i === 0 ? ">" : ">>") + " " + BKP_POOL); });
+  uniq("bkp_srv").forEach(function (c, i) { lines.push(c + " " + (i === 0 ? ">" : ">>") + " " + BKP_SERVER); });
   push(["1. Backups", ""]); block(lines);
   push(["2. Verify Wide IP", ""]); block(get("s2"));
   push(["3. Verify iRules", ""]); block(get("s3w").concat(get("s3p")));
@@ -76,12 +87,16 @@ function renderMop(meta, parts, selection) {
   push(["6. Remove pool members (partial or full)", ""]); block(get("s6"));
   push(["7. Verify pool", ""]); block(get("s7"));
   push(["8. Delete Pool (only if fully deleted)", ""]); block(chunks(get("s8")));
+  push(["8.B Remove virtual servers from GTM server (after step 6 and 8: no pool member may use them)", ""]);
+  block(chunks(get("s8b")));
   push(["9. Save config", ""]); block(["tmsh save sys config"]);
 
   push(["10.A Rollback (commands)",
         "The order is the reverse of the deletion: pool -> members -> Wide IP. Values (LB mode, order, etc.)",
         "were taken from the REST snapshot; compare them with the step 1 backup before running them.",
-        "Step 1: Create pool", ""]);
+        "Step 0: Re-add virtual servers to GTM server (before the members of step 2)", ""]);
+  block(get("r0"));
+  push(["Step 1: Create pool", ""]);
   block(get("r1"));
   push(["Step 2: Add members", ""]); block(chunks(get("r2")));
   push(["Step 3: Create Wide IP / reassign pool", ""]);
@@ -90,13 +105,14 @@ function renderMop(meta, parts, selection) {
                        get("r3b").length ? get("r3b") : ["# (none)"]);
   lines = lines.concat([""], get("r3l"));
   block(lines);
-  push(["Step 4: Save and validate", ""]); block(["tmsh save sys config"].concat(get("r4w"), get("r4p")));
+  push(["Step 4: Save and validate", ""]); block(["tmsh save sys config"].concat(get("r4w"), get("r4p"), uniq("r4s")));
   var keepOnly = p.keep_only || 0;
   push(["Scenario C (only members were removed): step 2 and step 4 are enough." +
         (keepOnly ? " Applies to " + keepOnly + " pool(s) that stay." : ""), ""]);
 
   push(["10.B Rollback - If possible (if the backup files exist)", ""]);
   lines = [];
+  if (get("bkp_srv").length) { lines.push("tmsh load sys config verify merge file " + BKP_SERVER, "tmsh load sys config merge file " + BKP_SERVER); }
   if (get("bkp_pool").length) { lines.push("tmsh load sys config verify merge file " + BKP_POOL, "tmsh load sys config merge file " + BKP_POOL); }
   if (get("bkp_wip").length) { lines.push("tmsh load sys config verify merge file " + BKP_WIDEIP, "tmsh load sys config merge file " + BKP_WIDEIP); }
   block(lines.concat(["tmsh save sys config"]));

@@ -10,9 +10,12 @@ The demo covers every decommission case:
   legacy.example.com  every pool becomes empty           -> Wide IP and pools deleted
   api.example.com     one of two pools becomes empty     -> pool removed from the Wide IP
   portal.example.com  last-resort pool becomes empty     -> last-resort-pool none
+  vs_api_8443         GSLB virtual server used by no pool -> removed from its GTM server
+Every GSLB virtual server on a retired IP is removed from its GTM server once no pool uses it.
 """
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -37,7 +40,8 @@ def build() -> Snapshot:
         {"name": "vs_legacy_80", "fullPath": "/Common/vs_legacy_80", "destination": f"{RETIRED[0]}:80"},
         {"name": "vs_shop_443", "fullPath": "/Common/vs_shop_443", "destination": f"{LIVE}:443"}]
     d["server_virtuals::/Common/BIGIP-DC2"] = [
-        {"name": "vs_api_443", "fullPath": "/Apps/vs_api_443", "destination": f"{RETIRED[1]}:443"}]
+        {"name": "vs_api_443", "fullPath": "/Apps/vs_api_443", "destination": f"{RETIRED[1]}:443"},
+        {"name": "vs_api_8443", "fullPath": "/Apps/vs_api_8443", "destination": f"{RETIRED[1]}:8443"}]
     pools = {
         "/Common/pool_shop": [("/Common/BIGIP-DC1:/Common/vs_legacy_443", 0), ("/Common/BIGIP-DC1:/Common/vs_shop_443", 1)],
         "/Common/pool_legacy_dc1": [("/Common/BIGIP-DC1:/Common/vs_legacy_443", 0), ("/Common/BIGIP-DC2:/Apps/vs_api_443", 1)],
@@ -76,6 +80,8 @@ def build() -> Snapshot:
 
 if __name__ == "__main__":
     target = ROOT / "raw_decom_simulated"
+    if target.exists():
+        shutil.rmtree(target)      # generated data: rebuild from scratch
     build().write(target)
     (ROOT / "retired_ips_SIMULATED.txt").write_text(
         "# SIMULATED list of IPs already retired on the LTMs\n" + "\n".join(RETIRED) + "\n203.0.113.77\n",

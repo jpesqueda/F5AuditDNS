@@ -23,13 +23,15 @@ def snapshot(rules=None, topology=None, apps=None) -> Snapshot:
     d = snap.datasets
     d["gtm_datacenter"] = [{"fullPath": "/Common/DC1"}]
     d["gtm_server"] = [{"fullPath": "/Common/LTM1", "datacenter": "/Common/DC1"},
-                       {"fullPath": "/Common/LTM2", "datacenter": "/Common/DC1"}]
+                       {"fullPath": "/Common/LTM2", "datacenter": "/Common/DC1",
+                        "virtualServerDiscovery": "enabled-no-delete"}]
     d["server_virtuals::/Common/LTM1"] = [
         {"name": "vs_dead", "fullPath": "/Common/vs_dead", "destination": f"{DEAD}:443"},
         {"name": "vs_dead80", "fullPath": "/Common/vs_dead80", "destination": f"{DEAD}:80"},
         {"name": "vs_live", "fullPath": "/Common/vs_live", "destination": f"{LIVE}:443"}]
     d["server_virtuals::/Common/LTM2"] = [
-        {"name": "vs_dead2", "fullPath": "/App/vs_dead2", "destination": f"{DEAD2}:443"}]
+        {"name": "vs_dead2", "fullPath": "/App/vs_dead2", "destination": f"{DEAD2}:443"},
+        {"name": "vs_orphan", "fullPath": "/Common/vs_orphan", "destination": f"{DEAD2}:8443"}]
     pools = {
         "/Common/p_mixed": [("/Common/LTM1:/Common/vs_dead", 0), ("/Common/LTM1:/Common/vs_live", 1)],
         "/Common/p_dead": [("/Common/LTM1:/Common/vs_dead", 0), ("/Common/LTM2:/App/vs_dead2", 1)],
@@ -270,30 +272,65 @@ def test_diagram_ips_shows_what_gets_deleted(tmp_path):
 
 # --- v0.7.x diagram selection: change units, browser MOP parity, page payload -------------
 
-def test_change_units_group_wideips_that_share_a_pool():
+def test_change_units_group_wideips_that_share_a_pool_or_virtual_server():
     from f5auditdns.decom import change_units, restrict
-    plan = plan_for(DEAD, DEAD2)
+    plan = plan_for(DEAD2)
     units = change_units(plan)
-    as_sets = [(set(w for _, w in u.wideips), set(p for _, p in u.pools)) for u in units]
-    # gone + half share p_dead; lr is alone with p_lr; keep is alone with p_mixed
-    assert ({"/Common/gone.example.com", "/Common/half.example.com"},
-            {"/Common/p_dead", "/Common/p_dead80"}) in as_sets
-    assert ({"/Common/lr.example.com"}, {"/Common/p_lr"}) in as_sets
-    assert ({"/Common/keep.example.com"}, {"/Common/p_mixed"}) in as_sets
+    as_sets = [(set(w for _, w in u.wideips), set(p for _, p in u.pools), set(v for _, v in u.virtuals))
+               for u in units]
+    # vs_dead2 is a member of p_dead and p_lr -> gone, half and lr change together
+    assert ({"/Common/gone.example.com", "/Common/half.example.com", "/Common/lr.example.com"},
+            {"/Common/p_dead", "/Common/p_lr"}, {"/App/vs_dead2"}) in as_sets
+    # a VS that no pool uses is a unit of its own
+    assert (set(), set(), {"/Common/vs_orphan"}) in as_sets
     whole = restrict(plan, units)
-    assert (len(whole.members), len(whole.pools), len(whole.wideips)) == (
-        len(plan.members), len(plan.pools), len(plan.wideips))
+    assert (len(whole.members), len(whole.pools), len(whole.wideips), len(whole.virtuals)) == (
+        len(plan.members), len(plan.pools), len(plan.wideips), len(plan.virtuals))
+
+
+def test_virtual_servers_removed_only_when_no_pool_uses_them():
+    plan = plan_for(DEAD, DEAD2)
+    assert sorted(va.key for va in plan.virtuals) == [
+        ("/Common/LTM1", "/Common/vs_dead"), ("/Common/LTM1", "/Common/vs_dead80"),
+        ("/Common/LTM2", "/App/vs_dead2"), ("/Common/LTM2", "/Common/vs_orphan")]
+    orphan = next(va for va in plan.virtuals if va.key[1] == "/Common/vs_orphan")
+    assert orphan.pools == [] and orphan.endpoint == f"{DEAD2}:8443"
+    assert plan.empty_servers == ["/Common/LTM2"]        # LTM1 keeps vs_live
+    assert any("virtual-server-discovery 'enabled-no-delete'" in w for w in plan.warnings)
+    # port-specific entry: only the :80 VS goes, the :443 VS is still used by p_mixed... and removed members
+    only80 = plan_for((DEAD, 80, None))
+    assert [va.key[1] for va in only80.virtuals] == ["/Common/vs_dead80"]
+
+
+def test_mop_virtual_server_steps_and_rollback():
+    mop = build_mop(plan_for(DEAD, DEAD2))
+    s8b = section(mop, "\n8.B Remove virtual servers", "\n9. Save")
+    assert "tmsh list gtm server /Common/LTM2 virtual-server-discovery" in s8b
+    assert 'tmsh list gtm pool a one-line | grep "vs_orphan"   # expected: no output' in s8b
+    assert "tmsh modify gtm server /Common/LTM2 virtual-servers delete { /App/vs_dead2 /Common/vs_orphan }" in s8b
+    assert "vs_live" not in s8b
+    assert section(mop, "\n6. Remove", "\n7. Verify") and mop.index("\n8. Delete Pool") < mop.index("\n8.B")
+    assert "tmsh list gtm server /Common/LTM1 > /var/tmp/bkp_server.txt" in mop
+    assert "GTM servers left without virtual servers" in mop and "  /Common/LTM2\n" in mop
+    rb = section(mop, "\n10.A", "\n10.B")
+    assert rb.index("Step 0: Re-add virtual servers") < rb.index("Step 2: Add members")
+    assert ("tmsh modify gtm server /Common/LTM2 virtual-servers add "
+            f"{{ /Common/vs_orphan {{ destination {DEAD2}:8443 }} }}") in rb
+    tail = mop[mop.index("\n10.B"):]
+    assert tail.index("bkp_server.txt") < tail.index("bkp_pool.txt") < tail.index("bkp_wideip.txt")
 
 
 def test_mop_for_one_unit_only_touches_that_unit():
     from f5auditdns.decom import change_units, restrict
     from f5auditdns.mop import mop_meta, mop_parts, render_mop
-    plan = plan_for(DEAD, DEAD2)
-    unit = next(u for u in change_units(plan) if ("a", "/Common/lr.example.com") in u.wideips)
-    mop = render_mop(mop_meta(plan, generated="T"), [mop_parts(restrict(plan, [unit]))], selection="lr only")
-    assert "Scope: lr only" in mop
-    assert "last-resort-pool none" in mop and "tmsh delete gtm pool a /Common/p_lr" in mop
-    assert "gone.example.com" not in mop and "p_mixed" not in mop
+    plan = plan_for(DEAD2)
+    unit = next(u for u in change_units(plan) if u.virtuals == [("/Common/LTM2", "/Common/vs_orphan")])
+    mop = render_mop(mop_meta(plan, generated="T"), [mop_parts(restrict(plan, [unit]))], selection="orphan VS")
+    assert "Scope: orphan VS" in mop
+    assert "virtual-servers delete { /Common/vs_orphan }" in mop
+    assert "vs_dead2" not in mop and "members delete" not in mop
+    assert "tmsh delete gtm pool" not in mop and "tmsh delete gtm wideip" not in mop
+    assert "GTM servers left without virtual servers" not in mop    # vs_dead2 is not in this selection
 
 
 def test_browser_mop_renderer_matches_python(tmp_path):
@@ -342,7 +379,7 @@ def test_diagram_page_embeds_details_and_exports(tmp_path):
     titles = [g["title"] for g in data["groups"]]
     gone, half = titles.index("/Common/gone.example.com"), titles.index("/Common/half.example.com")
     assert data["groups"][gone]["unit"] == data["groups"][half]["unit"] is not None
-    assert "selected together with /Common/half.example.com" in page
+    assert "selected together with" in page and "/Common/half.example.com" in page
     assert "[REMOVE] 198.51.100.10:443" in data["groups"][gone]["report"]
     # plain diagram: details + report, but no MOP export
     assert main(["diagram", "--from-raw", str(raw), "-o", str(tmp_path / "plain")]) == 0
@@ -360,3 +397,27 @@ def test_shipped_decom_demo_runs(tmp_path):
     assert "tmsh delete gtm wideip a /Common/legacy.example.com" in mop
     assert "tmsh modify gtm wideip a /Common/portal.example.com last-resort-pool none" in mop
     assert "203.0.113.77" in mop   # listed as not referenced in GTM
+
+
+def test_diagram_shows_virtual_servers_and_exports_them(tmp_path):
+    import json
+    import re
+    raw = tmp_path / "raw"
+    snapshot().write(raw)
+    ips = tmp_path / "ips.txt"
+    ips.write_text(f"{DEAD}\n{DEAD2}\n", encoding="utf-8")
+    assert main(["diagram", "--from-raw", str(raw), "--ips", str(ips), "-o", str(tmp_path / "imp")]) == 0
+    page = (tmp_path / "imp" / "f5_dns_topology.html").read_text(encoding="utf-8")
+    data = json.loads(re.search(r'<script type="application/json" id="f5data">(.*?)</script>', page, re.S).group(1))
+    titles = [g["title"] for g in data["groups"]]
+    orphan = titles.index("/Common/LTM2: virtual servers without pool")
+    unit = data["units"][data["groups"][orphan]["unit"]]
+    assert unit["virtuals"] == ["/Common/LTM2:/Common/vs_orphan"] and unit["wideips"] == []
+    assert "virtual-servers delete { /Common/vs_orphan }" in "\n".join(sum(unit["parts"]["s8b"], []))
+    vs_rows = dict(data["info"]["v|/Common/LTM2|/Common/vs_orphan"]["rows"])
+    assert vs_rows["Plan"].startswith("REMOVE") and vs_rows["Used by pools"] == "- (no pool)"
+    member = dict(data["info"]["m|a|/Common/p_mixed|/Common/LTM1:/Common/vs_dead"]["rows"])
+    assert member["GSLB virtual server"].startswith("removed")
+    gone = data["groups"][titles.index("/Common/gone.example.com")]["report"]
+    assert "GSLB virtual servers removed" in gone and "/Common/vs_dead" in gone
+    assert "GSLB virtual servers to remove" in page and "GTM servers left without virtual servers" in page

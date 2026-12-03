@@ -17,12 +17,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .decom import (DELETE, DETACH, KEEP, REVIEW, DecomPlan, cmd_add_member, cmd_create_pool,
-                    cmd_create_wideip, cmd_reattach, cmd_remove_members, cmd_wideip_change, safe_id)
+from .decom import (DELETE, DETACH, KEEP, REVIEW, DecomPlan, cmd_add_member, cmd_add_virtual, cmd_create_pool,
+                    cmd_create_wideip, cmd_reattach, cmd_remove_members, cmd_remove_virtuals, cmd_wideip_change,
+                    safe_id)
 from .model import short
 
 BKP_WIDEIP = "/var/tmp/bkp_wideip.txt"
 BKP_POOL = "/var/tmp/bkp_pool.txt"
+BKP_SERVER = "/var/tmp/bkp_server.txt"
 FENCE = "```"
 
 
@@ -61,6 +63,18 @@ def mop_parts(plan: DecomPlan) -> dict[str, Any]:
         members = pa.pool.members if pa.action == DELETE else pa.removed
         r2.append([cmd_add_member(m) for m in members or []]
                   + [f"tmsh list gtm pool {pref(pa)} members"])
+    by_server: dict[str, list] = {}
+    for va in plan.virtuals:
+        by_server.setdefault(va.virtual.server, []).append(va)
+    s8b = []
+    for server, vas in by_server.items():
+        chunk = [f"tmsh list gtm server {server} virtual-server-discovery"]
+        for va in vas:
+            rr = "aaaa" if ":" in va.virtual.ip else "a"
+            chunk.append(f'tmsh list gtm pool {rr} one-line | grep "{short(va.virtual.name)}"   # expected: no output')
+        chunk += [cmd_remove_virtuals(server, [va.virtual.name for va in vas]),
+                  f"tmsh list gtm server {server} virtual-servers"]
+        s8b.append(chunk)
     keep_only = [pa for pa in plan.pools_with(KEEP)
                  if not any(r.key == pa.pool.key for w in touched for r in w.detach)]
     return {
@@ -94,6 +108,14 @@ def mop_parts(plan: DecomPlan) -> dict[str, Any]:
         "r4w": [f"tmsh show gtm wideip {wref(w)} detail" for w in touched],
         "r4p": [f"tmsh show gtm pool {pref(p)} detail" for p in pools],
         "keep_only": len(keep_only),
+        "vs_list": [f"{va.virtual.server}  {va.virtual.name}  ({va.endpoint})"
+                    + ("" if va.pools else "  [not used by any pool]") for va in plan.virtuals],
+        "vs_count": len(plan.virtuals),
+        "empty_srv": list(plan.empty_servers),
+        "bkp_srv": [f"tmsh list gtm server {srv}" for srv in by_server],
+        "s8b": s8b,
+        "r0": [cmd_add_virtual(va.virtual) for va in plan.virtuals],
+        "r4s": [f"tmsh list gtm server {srv} virtual-servers" for srv in by_server],
     }
 
 
@@ -111,6 +133,7 @@ def _merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
 def render_mop(meta: dict[str, Any], parts: list[dict[str, Any]], *, selection: str = "") -> str:
     p = _merge(parts)
     get = lambda k: p.get(k, [])     # noqa: E731
+    uniq = lambda k: list(dict.fromkeys(get(k)))    # noqa: E731  (servers can appear in several units)
     out: list[str] = []
 
     def block(lines: list[str]) -> None:
@@ -133,7 +156,8 @@ def render_mop(meta: dict[str, Any], parts: list[dict[str, Any]], *, selection: 
             f"- Wide IPs to delete completely: {len(get('wip_delete'))}",
             f"- Wide IPs that stay (only a pool is removed): {len(get('wip_detach'))}",
             f"- Pools to delete completely: {len(get('pool_delete'))}",
-            f"- Pools that stay (only members are removed): {len(get('pool_keep'))}"]
+            f"- Pools that stay (only members are removed): {len(get('pool_keep'))}",
+            f"- GSLB virtual servers to remove from GTM servers: {p.get('vs_count', 0)}"]
     if get("review"):
         out += ["", "MANUAL REVIEW (not included in the delete commands):"] + [f"- {r}" for r in get("review")]
     if meta["not_found"]:
@@ -152,12 +176,19 @@ def render_mop(meta: dict[str, Any], parts: list[dict[str, Any]], *, selection: 
     out += [f"  {x}" for x in get("pool_delete")] or ["  (none)"]
     out += ["Pools that stay (members are removed):"]
     out += [f"  {x}" for x in get("pool_keep")] or ["  (none)"]
+    out += ["Virtual servers to remove (GTM server, virtual server, destination):"]
+    out += [f"  {x}" for x in get("vs_list")] or ["  (none)"]
+    if uniq("empty_srv"):
+        out += ["GTM servers left without virtual servers (NOT deleted by this MOP; delete them only if the",
+                "device itself was retired: tmsh delete gtm server <server>):"]
+        out += [f"  {x}" for x in uniq("empty_srv")]
     out += ["", "", "Procedure"]
 
     ucs = f"pre_change_{meta['cid']}.ucs" if meta["cid"] else "pre_change.ucs"
     lines = [f"tmsh save sys ucs /var/local/ucs/{ucs}"]
     lines += [f"{c} {'>' if i == 0 else '>>'} {BKP_WIDEIP}" for i, c in enumerate(get("bkp_wip"))]
     lines += [f"{c} {'>' if i == 0 else '>>'} {BKP_POOL}" for i, c in enumerate(get("bkp_pool"))]
+    lines += [f"{c} {'>' if i == 0 else '>>'} {BKP_SERVER}" for i, c in enumerate(uniq("bkp_srv"))]
     out += ["1. Backups", ""]
     block(lines)
     out += ["2. Verify Wide IP", ""]
@@ -174,13 +205,17 @@ def render_mop(meta: dict[str, Any], parts: list[dict[str, Any]], *, selection: 
     block(get("s7"))
     out += ["8. Delete Pool (only if fully deleted)", ""]
     block(chunks(get("s8")))
+    out += ["8.B Remove virtual servers from GTM server (after step 6 and 8: no pool member may use them)", ""]
+    block(chunks(get("s8b")))
     out += ["9. Save config", ""]
     block(["tmsh save sys config"])
 
     out += ["10.A Rollback (commands)",
             "The order is the reverse of the deletion: pool -> members -> Wide IP. Values (LB mode, order, etc.)",
             "were taken from the REST snapshot; compare them with the step 1 backup before running them.",
-            "Step 1: Create pool", ""]
+            "Step 0: Re-add virtual servers to GTM server (before the members of step 2)", ""]
+    block(get("r0"))
+    out += ["Step 1: Create pool", ""]
     block(get("r1"))
     out += ["Step 2: Add members", ""]
     block(chunks(get("r2")))
@@ -190,13 +225,16 @@ def render_mop(meta: dict[str, Any], parts: list[dict[str, Any]], *, selection: 
     lines += [""] + get("r3l")
     block(lines)
     out += ["Step 4: Save and validate", ""]
-    block(["tmsh save sys config"] + get("r4w") + get("r4p"))
+    block(["tmsh save sys config"] + get("r4w") + get("r4p") + uniq("r4s"))
     keep_only = p.get("keep_only", 0)
     out += ["Scenario C (only members were removed): step 2 and step 4 are enough."
             + (f" Applies to {keep_only} pool(s) that stay." if keep_only else ""), ""]
 
     out += ["10.B Rollback - If possible (if the backup files exist)", ""]
     lines = []
+    if get("bkp_srv"):
+        lines += [f"tmsh load sys config verify merge file {BKP_SERVER}",
+                  f"tmsh load sys config merge file {BKP_SERVER}"]
     if get("bkp_pool"):
         lines += [f"tmsh load sys config verify merge file {BKP_POOL}", f"tmsh load sys config merge file {BKP_POOL}"]
     if get("bkp_wip"):

@@ -23,6 +23,7 @@ class Group:
     wideip: WideIP | None
     pools: list[Pool]
     matched: set[str] = field(default_factory=set)   # node ids that matched the filter
+    virtuals: list = field(default_factory=list)     # GSLB VSs without pool (decommission view only)
 
 
 # --------------------------------------------------------------------------- filtering
@@ -139,6 +140,23 @@ def _columns(g: Group, model: GslbModel):
                         cols[4].append((did, short(dc), dc))
                     if (sid, did) not in edges:
                         edges.append((sid, did))
+    for v in g.virtuals:
+        vid = nid("v", v.server, v.name)
+        endpoint = v.ip + (f":{v.port}" if v.port is not None else "")
+        cols[2].append((vid, f"{endpoint} · {short(v.name)}" if v.ip else short(v.name), f"{v.server}:{v.name}"))
+        sid = nid("s", v.server)
+        if sid not in seen_srv:
+            seen_srv.add(sid)
+            cols[3].append((sid, short(v.server), v.server))
+        edges.append((vid, sid))
+        dc = model.datacenter_of(v.server)
+        if dc:
+            did = nid("d", dc)
+            if did not in seen_dc:
+                seen_dc.add(did)
+                cols[4].append((did, short(dc), dc))
+            if (sid, did) not in edges:
+                edges.append((sid, did))
     return cols, edges
 
 
@@ -208,7 +226,7 @@ svg{display:block} .node text{font-size:12px;fill:#0f172a} .badge{font-size:10px
 .ghead label{display:flex;gap:6px;align-items:center;cursor:pointer;color:#19344d}
 .ghead .tag{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;background:#e2e8f0}
 .ghead .tag.delete{background:#fee2e2;color:#b91c1c} .ghead .tag.detach{background:#fef3c7;color:#92400e}
-.ghead .tag.members{background:#ecfdf5;color:#166534} .ghead .tag.review{background:#ffedd5;color:#9a3412}
+.ghead .tag.members{background:#ecfdf5;color:#166534} .ghead .tag.vs{background:#fee2e2;color:#b91c1c} .ghead .tag.review{background:#ffedd5;color:#9a3412}
 .ghead .linked{color:#64748b} .group.picked{outline:2px solid #2563eb}
 button{padding:6px 10px;border-radius:5px;border:0;background:#e2e8f0;color:#0f172a;cursor:pointer;font:inherit}
 button.primary{background:#2563eb;color:#fff} button:disabled{opacity:.45;cursor:default}
@@ -244,7 +262,8 @@ g.classList.toggle('hidden',!s);if(s)n++});document.getElementById('count').text
 SELECT = ('<select id="a" onchange="f()" style="padding:6px;border-radius:5px;border:0">'
           '<option value="">All Wide IPs</option><option value="delete">Wide IP is deleted</option>'
           '<option value="detach">Wide IP stays, a pool is removed</option>'
-          '<option value="members">Only members are removed</option><option value="review">Review</option></select>')
+          '<option value="members">Only members are removed</option><option value="review">Review</option>'
+          '<option value="vs">Virtual servers without pool</option></select>')
 
 
 def render_simple_html(model: GslbModel, groups: list[Group], output: str | Path, *,
@@ -256,21 +275,24 @@ def render_simple_html(model: GslbModel, groups: list[Group], output: str | Path
     from .diagram_data import diagram_payload, payload_json
     health, actions = health or {}, actions or {}
     payload = diagram_payload(model, groups, health, plan)
-    tags = {"delete": "DELETE", "detach": "REMOVE POOL", "members": "MEMBERS ONLY", "review": "REVIEW"}
+    tags = {"delete": "DELETE", "detach": "REMOVE POOL", "members": "MEMBERS ONLY", "review": "REVIEW",
+            "vs": "VIRTUAL SERVERS ONLY"}
     blocks = []
     for i, g in enumerate(groups):
         svg, h = _svg_group(g, model, health, actions)
         cols, _ = _columns(g, model)
         search = " ".join(tip for col in cols for _, label, tip in col) + " " + " ".join(
             label for col in cols for _, label, _ in col)
-        wact = actions.get(nid("w", g.wideip.rr, g.wideip.path), "members") if g.wideip else "members"
-        gtitle = g.wideip.path if g.wideip else f"{g.pools[0].path} (pool without Wide IP)"
+        wact = (actions.get(nid("w", g.wideip.rr, g.wideip.path), "members") if g.wideip
+                else "vs" if g.virtuals else "members")
+        gtitle = (g.wideip.path if g.wideip else f"{g.pools[0].path} (pool without Wide IP)" if g.pools
+                  else f"{g.virtuals[0].server}: virtual servers without pool")
         unit = payload["groups"][i]["unit"]
         others = [w for w in (payload["units"][unit]["wideips"] if unit is not None else []) if w != gtitle]
         head = (f'<div class="ghead"><label><input type="checkbox" class="sel" data-g="{i}"> '
                 f'<b>{html.escape(gtitle)}</b></label>'
                 + (f'<span class="tag {wact}">{tags[wact]}</span>' if actions else "")
-                + (f'<span class="linked">selected together with {html.escape(", ".join(others))} (shared pool)</span>'
+                + (f'<span class="linked">selected together with {html.escape(", ".join(others))} (shared pool or virtual server)</span>'
                    if others else "") + "</div>")
         blocks.append(f'<div class="group" data-a="{wact}" data-t="{html.escape(search.lower())}">{head}'
                       f'<svg width="1440" height="{h}" viewBox="0 0 1440 {h}">{svg}</svg></div>')
@@ -367,6 +389,8 @@ def decom_actions(plan) -> dict[str, str]:
     for wa in plan.wideips:
         out[nid("w", wa.wideip.rr, wa.wideip.path)] = {DELETE: "delete", DETACH: "detach",
                                                         REVIEW: "review"}[wa.action]
+    for va in plan.virtuals:
+        out[nid("v", va.virtual.server, va.virtual.name)] = "remove"
     return out
 
 
@@ -387,8 +411,13 @@ def decom_summary_html(plan) -> str:
         card("keep", "Pools that stay (members are removed)",
              [f"{p.pool.path}  ({len(p.remaining)} left)" for p in plan.pools_with(KEEP)]),
         card("del", "Pool members to remove", [f"{m.member.endpoint}  {m.member.name}" for m in plan.members]),
+        card("del", "GSLB virtual servers to remove",
+             [f"{va.virtual.server}  {va.virtual.name}  ({va.endpoint})" + ("" if va.pools else "  - no pool")
+              for va in plan.virtuals]),
         card("info", "IPs not referenced in GTM", [r.endpoint for r in plan.not_found]),
     ]
+    if plan.empty_servers:
+        cards.append(card("mod", "GTM servers left without virtual servers (not deleted)", list(plan.empty_servers)))
     review = [f"{p.pool.path}: {'; '.join(p.reasons)}" for p in plan.pools_with(REVIEW)]
     review += [f"{w.wideip.path}: {'; '.join(w.reasons)}" for w in plan.wideips_with(REVIEW)]
     if review:
@@ -397,8 +426,15 @@ def decom_summary_html(plan) -> str:
 
 
 def decom_groups(model: GslbModel, plan) -> list[Group]:
-    """Every Wide IP (or orphan pool) that loses at least one member."""
-    return build_groups(model, list(dict.fromkeys(ma.member.name for ma in plan.members)))
+    """Every Wide IP (or orphan pool) that loses a member, plus one block per GTM server
+    for virtual servers that no pool uses."""
+    groups = build_groups(model, list(dict.fromkeys(ma.member.name for ma in plan.members)))
+    orphans: dict[str, list] = {}
+    for va in plan.virtuals:
+        if not va.pools:
+            orphans.setdefault(va.virtual.server, []).append(va.virtual)
+    groups += [Group(None, [], virtuals=vss) for _, vss in sorted(orphans.items())]
+    return groups
 
 
 def write_json(model: GslbModel, groups: list[Group], output: str | Path) -> Path:

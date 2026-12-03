@@ -40,9 +40,14 @@ def _plan_index(plan: DecomPlan | None):
     return members, pools, wips
 
 
+def _vs_index(plan: DecomPlan | None) -> dict[tuple[str, str], Any]:
+    return {va.key: va for va in plan.virtuals} if plan is not None else {}
+
+
 def node_info(model: GslbModel, health: dict[str, str], plan: DecomPlan | None = None) -> dict[str, dict[str, Any]]:
     from .diagram_simple import nid
     m_idx, p_idx, w_idx = _plan_index(plan)
+    v_idx = _vs_index(plan)
     users: dict[tuple[str, str], list[str]] = {}
     for wip in model.wideips.values():
         for ref in wip.pools or []:
@@ -97,8 +102,21 @@ def node_info(model: GslbModel, health: dict[str, str], plan: DecomPlan | None =
             if ma:
                 rows.insert(0, ["Plan", "DELETE"])
                 rows.insert(1, ["IP source", ma.source])
+                rows.insert(2, ["GSLB virtual server", "removed from the GTM server (MOP step 8.B)"
+                                if (m.server, m.virtual) in v_idx else "kept: still used by another pool member"])
             info[mnode] = {"kind": "Pool member", "title": short(m.virtual) or m.name, "rows": rows,
                            "raw": _raw({"member": m.raw, "virtualServer": vs.raw if vs else None})}
+
+    for (srv, vname), v in model.virtuals.items():
+        va = v_idx.get((srv, vname))
+        rows = [["Type", "GSLB virtual server"], ["Name", vname], ["GTM server", srv],
+                ["Destination", v.destination or "-"],
+                ["Used by pools", "\n".join(f"{p}" for _, p in va.pools) if va and va.pools else "- (no pool)"]]
+        if va:
+            rows.insert(0, ["Plan", "REMOVE from GTM server (MOP step 8.B)"])
+            rows.insert(1, ["IP source", va.source])
+        info[nid("v", srv, vname)] = {"kind": "GSLB virtual server", "title": short(vname), "rows": rows,
+                                      "raw": _raw(v.raw)}
 
     for sid, obj in model.servers.items():
         node = nid("s", sid)
@@ -124,7 +142,14 @@ def node_info(model: GslbModel, health: dict[str, str], plan: DecomPlan | None =
 def group_report(model: GslbModel, g, health: dict[str, str], plan: DecomPlan | None) -> str:
     from .diagram_simple import nid
     m_idx, p_idx, w_idx = _plan_index(plan)
+    v_idx = _vs_index(plan)
     lines = ["=" * 78]
+    if g.virtuals:
+        lines.append(f"GTM server: {g.virtuals[0].server}   virtual servers not used by any pool")
+        for v in g.virtuals:
+            va = v_idx.get((v.server, v.name))
+            lines.append(f"    [REMOVE] {(va.endpoint if va else v.destination):<22} {v.name}")
+        return "\n".join(lines)
     if g.wideip:
         w = g.wideip
         wa = w_idx.get(w.key)
@@ -157,6 +182,11 @@ def group_report(model: GslbModel, g, health: dict[str, str], plan: DecomPlan | 
                 tag = "[REMOVE] " if (m.rr, m.pool, m.name) in m_idx else "[ keep ] "
             lines.append(f"    {tag}{m.endpoint or '-':<22} {m.name}   "
                          f"{health.get(nid('m', p.rr, p.path, m.name)) or '-'} / {'disabled' if m.disabled else 'enabled'}")
+    removed_vs = list(dict.fromkeys((m.server, m.virtual) for p in g.pools for m in p.members or []
+                                    if (m.server, m.virtual) in v_idx))
+    if removed_vs:
+        lines.append("  GSLB virtual servers removed from their GTM server (step 8.B):")
+        lines += [f"    [REMOVE] {v_idx[k].endpoint:<22} {k[0]}  {k[1]}" for k in removed_vs]
     return "\n".join(lines)
 
 
@@ -173,17 +203,26 @@ def diagram_payload(model: GslbModel, groups: list, health: dict[str, str],
         payload["meta"] = mop_meta(plan, generated="")
         for i, unit in enumerate(change_units(plan)):
             payload["units"].append({"parts": mop_parts(restrict(plan, [unit])),
-                                     "wideips": [k[1] for k in unit.wideips], "pools": [k[1] for k in unit.pools]})
+                                     "wideips": [k[1] for k in unit.wideips], "pools": [k[1] for k in unit.pools],
+                                     "virtuals": [f"{k[0]}:{k[1]}" for k in unit.virtuals]})
             for k in unit.wideips:
                 unit_of[("w", k)] = i
             for k in unit.pools:
                 unit_of[("p", k)] = i
+            for k in unit.virtuals:
+                unit_of[("v", k)] = i
     from .diagram_simple import _columns
     shown = {node for g in groups for col in _columns(g, model)[0] for node, _, _ in col}
     payload["info"] = {k: v for k, v in node_info(model, health, plan).items() if k in shown}
     for g in groups:
-        key = ("w", g.wideip.key) if g.wideip else ("p", g.pools[0].key)
-        payload["groups"].append({"title": g.wideip.path if g.wideip else g.pools[0].path,
+        if g.wideip:
+            key, title = ("w", g.wideip.key), g.wideip.path
+        elif g.pools:
+            key, title = ("p", g.pools[0].key), g.pools[0].path
+        else:
+            key = ("v", (g.virtuals[0].server, g.virtuals[0].name))
+            title = f"{g.virtuals[0].server}: virtual servers without pool"
+        payload["groups"].append({"title": title,
                                   "unit": unit_of.get(key), "report": group_report(model, g, health, plan)})
     return payload
 

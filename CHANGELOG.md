@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.2] — 2026-12-02
+
+- `decom` now also removes the **GSLB virtual servers** of the retired IPs from their GTM server, once no remaining
+  pool member uses them, including virtual servers that no pool used at all.
+- MOP: step **8.B Remove virtual servers from GTM server** (discovery check, "no pool uses it" grep,
+  `virtual-servers delete`, verification); backup to `/var/tmp/bkp_server.txt`; rollback **Step 0** re-adds the
+  virtual servers (destination, translation, monitor) before the members, and 10.B restores `bkp_server.txt` first.
+- GTM servers left without any virtual server are listed but **not** deleted (only if the device itself was retired).
+- Warning when a GTM server has `virtual-server-discovery` enabled.
+- Diagram: virtual servers are part of the change units and of **Export MOP**; unused virtual servers get their own
+  block per GTM server; the details panel, summary cards and report show them.
+
 ## [0.7.1] — 2026-12-02
 
 - Diagram: click any object (Wide IP, pool, member, GSLB server, data center) to open a details panel with its
