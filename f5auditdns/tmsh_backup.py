@@ -60,6 +60,19 @@ def _brace_close(source: str, open_at: int) -> int:
     raise ValueError("Unbalanced TMSH configuration; restore reference suppressed")
 
 
+def _canonical_member(value: str) -> str:
+    """Normalize ROOT TMSH vs REST member notation without losing scope.
+
+    TMSH exports may omit the initial slash on both components of
+    Common/server:Common/virtual; REST uses /Common/server:/Common/virtual.
+    Do not invent missing partition names or modify the saved definition.
+    """
+    if ":" not in value:
+        return value
+    server, virtual = value.split(":", 1)
+    return "/" + server.lstrip("/") + ":/" + virtual.lstrip("/")
+
+
 def _children(text: str, group: str) -> dict[str, str]:
     """Return immediate member/VS definitions from a parent block body."""
     match = re.search(r"(?m)^\s*" + re.escape(group) + r"\s*\{", text)
@@ -229,7 +242,19 @@ class TmshBackup:
                 return Rollback("ROLLBACK INCOMPLETE", "", reason="Unsafe nested object identifier")
             group = "members" if member else "virtual-servers"
             try:
-                child = block.children(group).get(child_name)
+                definitions = block.children(group)
+                child = definitions.get(child_name)
+                if not child and member:
+                    # The SecureCRT output and REST may express the same
+                    # server:virtual name with different root slash notation.
+                    wanted = _canonical_member(child_name)
+                    matches = [definition for original, definition in definitions.items()
+                               if _canonical_member(original) == wanted]
+                    if len(matches) == 1:
+                        child = matches[0]
+                    elif len(matches) > 1:
+                        return Rollback("ROLLBACK INCOMPLETE", "",
+                                        reason="Ambiguous normalized GTM member identity")
             except ValueError as exc:
                 return Rollback("ROLLBACK INCOMPLETE", "", reason=str(exc))
             if not child:
