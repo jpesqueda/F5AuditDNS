@@ -273,3 +273,14 @@ health, GSLB sync and authoritative DNS must be verified independently.
 `--file` may be used instead of `--ip-file` while retaining highlighting.
 
 **Last member protection:** An approved IP match does not permit emptying a pool still referenced by Wide IP/Last Resort, or whose dynamic references are uncertain. The entire group remains blocked until dependencies are separately reviewed and handled.
+
+
+## Windows SSH backup: Netmiko without OpenSSH
+
+`f5auditdns backup-tmsh` defaults to Python **Netmiko**, using a single SSH session to capture GSLB `tmsh list` configuration (READ ONLY). It does not use `ssh.exe` and does not import SecureCRT session data. The password is prompted with hidden input; alternatively use `F5AUDITDNS_SSH_PASSWORD` carefully in a protected process environment.
+
+```powershell
+f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o ".\DNS_TMSH_Backup"
+```
+
+**Warning:** `--insecure-ssh` explicitly bypasses server SSH host-key verification, permitting impersonation and exposure of credentials and configuration. Without it, trusted host keys are required (default). `--ssh-port` selects a nonstandard SSH port. The legacy `--ssh-backend openssh` uses system SSH and requires strict host checking. Netmiko uses a generic SSH driver to avoid altering F5 CLI preferences. It auto-detects Bash/TMSH; override with `--ssh-shell bash` or `--ssh-shell tmsh`. Optional `--ssh-backend paramiko|openssh` modes remain supported. Keep confidential captures off GitHub and inspect `_tmsh_manifest.json` for failures or incomplete queries.

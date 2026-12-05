@@ -196,10 +196,11 @@ Nothing is executed on the BIG-IP.
     backup_examples = r"""Examples:
   f5auditdns backup-tmsh -ho dns01.example.com -u auditor -o .\TMSH_BKP
   f5auditdns backup-tmsh --host 192.0.2.20 --user auditor --output .\TMSH_BKP --core-only
+  f5auditdns backup-tmsh -ho dns01.example.com -u auditor -o .\TMSH_BKP --ssh-backend openssh
 
-Requires OpenSSH and a trusted SSH host key. OpenSSH asks for the password (or uses your key/agent), so
-there is no -p option: the password never passes through F5AuditDNS. The backup may contain secrets:
-never commit or share it.
+Default backend is Netmiko (no ssh.exe needed on Windows). The SSH password is hidden at the prompt
+or read from F5AUDITDNS_SSH_PASSWORD. Host-key verification is strict unless --insecure-ssh is given.
+The backup may contain secrets: never commit or share it.
 """
     diagram_examples = r"""Examples:
   f5auditdns diagram -r .\DNS_RAW -o .\Map --open
@@ -250,6 +251,13 @@ Health states come from the snapshot, not real time.
             sub.add_argument("-o", "--output", "--out", dest="out", required=True, help="New confidential backup folder")
             sub.add_argument("--ssh-timeout", type=int, default=120, help="Per-command SSH timeout in seconds")
             sub.add_argument("--core-only", action="store_true", help="Skip optional GTM references")
+            sub.add_argument("--ssh-port", type=int, default=22, help="SSH TCP port (default 22)")
+            sub.add_argument("--ssh-backend", choices=("netmiko", "paramiko", "openssh"), default="netmiko",
+                             help="SSH backend: netmiko (default, Windows friendly), paramiko or openssh")
+            sub.add_argument("--ssh-shell", choices=("auto", "bash", "tmsh"), default="auto",
+                             help="BIG-IP login shell detection (default: auto)")
+            sub.add_argument("--insecure-ssh", action="store_true",
+                             help="Accept the SSH host key WITHOUT verification (risk of impersonation)")
         if name == "collect":
             sub.add_argument("-o", "--output", "--save-raw", dest="save_raw", default=None,
                              help="Snapshot directory (default: ./f5auditDNS_raw_HOSTNAME_YYYYMMDD_HHMM)")
@@ -519,8 +527,16 @@ def main(argv: list[str] | None = None) -> int:
             from .tmsh_backup import capture_tmsh_ssh
             if args.ssh_timeout <= 0:
                 raise ValueError("--ssh-timeout must be positive")
+            if args.insecure_ssh:
+                print("WARNING: SSH HOST KEY VERIFICATION DISABLED; server identity cannot be authenticated.", file=sys.stderr)
+            ssh_password = None
+            if args.ssh_backend in ("netmiko", "paramiko"):
+                ssh_password = os.environ.get("F5AUDITDNS_SSH_PASSWORD") or getpass.getpass("BIG-IP SSH password: ")
             dest = capture_tmsh_ssh(args.host, args.user, args.out, timeout=args.ssh_timeout,
-                                    include_optional=not args.core_only)
+                                    include_optional=not args.core_only,
+                                    backend=args.ssh_backend, password=ssh_password,
+                                    insecure_ssh=args.insecure_ssh, port=args.ssh_port,
+                                    ssh_shell=args.ssh_shell)
             print(f"Confidential read-only TMSH backup: {dest}")
             print("WARNING: all-properties may contain secrets. Never commit or share this directory.")
             return 0

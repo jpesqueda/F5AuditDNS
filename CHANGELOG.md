@@ -1,3 +1,10 @@
+## Unreleased — v0.6.1 Windows TMSH SSH support (Netmiko default)
+
+- `backup-tmsh` now defaults to Netmiko, with a generic SSH session that does not alter TMOS CLI preferences; compatible with Windows without `ssh.exe`. Password prompt is hidden; optional `F5AUDITDNS_SSH_PASSWORD` environment variable.
+- `--insecure-ssh` explicitly disables host-key checking (warning displayed); secure host verification remains the default.
+- `--ssh-port`, `--ssh-shell {auto,bash,tmsh}`, and `--ssh-backend {netmiko,paramiko,openssh}`. One SSH session per backup; Netmiko supports Bash and TMSH login prompts. Paramiko and OpenSSH remain optional alternatives. Local tests use mocked SSH; real F5 login must be validated.
+- Backups and rollback commands remain READ ONLY; no sensitive SSH command output written to console.
+
 # Changelog
 
 ## [0.7.3] — 2026-12-04
