@@ -30,6 +30,20 @@
         "/Common/rule_acl"
       ],
       "lastResortPool": "a /Common/pool_fallback"
+    },
+    {
+      "fullPath": "/Common/reports.example.com",
+      "poolLbMode": "round-robin",
+      "rules": [
+        "/Common/rule_acl"
+      ]
+    },
+    {
+      "fullPath": "/Common/old.example.com",
+      "poolLbMode": "round-robin",
+      "rules": [
+        "/Common/rule_acl"
+      ]
     }
   ]
 }

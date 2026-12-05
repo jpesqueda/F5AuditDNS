@@ -11,6 +11,11 @@
       "fullPath": "/Common/BIGIP-DC2",
       "datacenter": "/Common/DC2",
       "product": "bigip"
+    },
+    {
+      "fullPath": "/Common/BIGIP-DC2-OLD",
+      "datacenter": "/Common/DC2",
+      "product": "bigip"
     }
   ]
 }

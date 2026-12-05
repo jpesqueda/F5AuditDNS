@@ -140,10 +140,11 @@ def section(text: str, start: str, end: str) -> str:
 def test_mop_follows_template_order_and_objects():
     mop = build_mop(plan_for(DEAD, DEAD2))
     titles = ["1. Backups", "2. Verify Wide IP", "3. Verify iRules", "4. Delete Wide IP", "5. Remove pool from Wide IP",
-              "6. Remove pool members", "7. Verify pool", "8. Delete Pool", "9. Save config",
-              "10.A Rollback (commands)", "Step 1: Create pool", "Step 2: Add members",
+              "6. Remove pool members", "7. Verify pool", "8. Verify pool references", "9. Remove pool",
+              "10. Verify virtual servers references", "11. Remove virtual servers", "12. Save config",
+              "13.A Rollback (commands)", "Step 0:", "Step 1: Create pool", "Step 2: Add members",
               "Step 3: Create Wide IP / reassign pool", "Step 4: Save and validate", "Scenario C",
-              "10.B Rollback"]
+              "13.B Rollback"]
     positions = [mop.index("\n" + t) for t in titles]
     assert positions == sorted(positions)
     s1 = section(mop, "\n1. Backups", "\n2. Verify")
@@ -154,7 +155,7 @@ def test_mop_follows_template_order_and_objects():
     assert "keep.example.com" not in section(mop, "\n2. Verify", "\n6. Remove")
     s3 = section(mop, "\n3. Verify iRules", "\n4. Delete")
     assert 'tmsh list gtm rule | grep -i -E "p_dead|p_dead80|gone.example.com"' in s3
-    assert 'tmsh list gtm wideip one-line | grep "p_lr"' in s3
+    assert 'tmsh list gtm wideip one-line | grep -w "p_lr"' in s3
     s4 = section(mop, "\n4. Delete", "\n5. Remove")
     assert s4.count("tmsh delete gtm wideip") == 1 and "gone.example.com" in s4
     s5 = section(mop, "\n5. Remove", "\n6. Remove")
@@ -163,9 +164,12 @@ def test_mop_follows_template_order_and_objects():
     s6 = section(mop, "\n6. Remove", "\n7. Verify")
     assert ("tmsh modify gtm pool a /Common/p_dead members delete { /Common/LTM1:/Common/vs_dead "
             "/Common/LTM2:/App/vs_dead2 }") in s6
-    s8 = section(mop, "\n8. Delete Pool", "\n9. Save")
-    assert "tmsh delete gtm pool a /Common/p_dead\n" in s8 and "p_mixed" not in s8
-    rb = section(mop, "\n10.A", "\n10.B")
+    s8 = section(mop, "\n8. Verify pool references", "\n9. Remove pool")
+    assert 'tmsh list gtm wideip one-line | grep -w "p_dead"' in s8 and 'tmsh list gtm rule | grep -w "p_dead"' in s8
+    s9 = section(mop, "\n9. Remove pool", "\n10. Verify")
+    assert "tmsh delete gtm pool a /Common/p_dead\n" in s9 and "p_mixed" not in s9
+    assert "```" not in mop and "Generated:" not in mop
+    rb = section(mop, "\n13.A", "\n13.B")
     assert ("tmsh create gtm pool a /Common/p_dead load-balancing-mode round-robin "
             "monitor /Common/gateway_icmp ttl 30") in rb
     assert ("tmsh modify gtm pool a /Common/p_dead members add "
@@ -177,7 +181,7 @@ def test_mop_follows_template_order_and_objects():
             "{ /Common/p_dead { order 0 } /Common/p_dead80 { order 1 } } rules { /Common/acl }") in rb
     assert "tmsh modify gtm wideip a /Common/half.example.com pools add { /Common/p_dead { order 1 } }" in rb
     assert "tmsh modify gtm wideip a /Common/lr.example.com last-resort-pool a /Common/p_lr" in rb
-    tail = mop[mop.index("\n10.B"):]
+    tail = mop[mop.index("\n13.B"):]
     assert tail.index("verify merge file /var/tmp/bkp_pool.txt") < tail.index("merge file /var/tmp/bkp_wideip.txt")
     assert "tmsh save sys config" in tail
 
@@ -252,7 +256,7 @@ def test_diagram_cli_simple_with_filter_file(tmp_path):
     out = tmp_path / "diag"
     assert main(["diagram", "--from-raw", str(raw), "--filter-file", str(flt), "-o", str(out)]) == 0
     page = (out / "f5_dns_topology.html").read_text(encoding="utf-8")
-    assert "/Common/half.example.com" in page and "/Common/keep.example.com" not in page
+    assert "<b>/Common/half.example.com</b>" in page and "<b>/Common/keep.example.com</b>" not in page
     assert (out / "f5_dns_topology.mmd").is_file() and (out / "f5_dns_topology.json").is_file()
     assert main(["diagram", "--from-raw", str(raw), "--style", "explorer", "--filter", "x",
                  "-o", str(tmp_path / "e")]) == 1
@@ -304,19 +308,21 @@ def test_virtual_servers_removed_only_when_no_pool_uses_them():
 
 def test_mop_virtual_server_steps_and_rollback():
     mop = build_mop(plan_for(DEAD, DEAD2))
-    s8b = section(mop, "\n8.B Remove virtual servers", "\n9. Save")
-    assert "tmsh list gtm server /Common/LTM2 virtual-server-discovery" in s8b
-    assert 'tmsh list gtm pool a one-line | grep "vs_orphan"   # expected: no output' in s8b
-    assert "tmsh modify gtm server /Common/LTM2 virtual-servers delete { /App/vs_dead2 /Common/vs_orphan }" in s8b
-    assert "vs_live" not in s8b
-    assert section(mop, "\n6. Remove", "\n7. Verify") and mop.index("\n8. Delete Pool") < mop.index("\n8.B")
+    s10 = section(mop, "\n10. Verify virtual servers references", "\n11. Remove")
+    assert s10.count("tmsh list gtm server /Common/LTM2 virtual-server-discovery") == 1   # grouped per server
+    assert 'tmsh list gtm pool a one-line | grep -w "vs_orphan"   # expected: no output' in s10
+    s11 = section(mop, "\n11. Remove virtual servers", "\n12. Save")
+    assert "tmsh modify gtm server /Common/LTM2 virtual-servers delete { /App/vs_dead2 /Common/vs_orphan }" in s11
+    assert s11.count("virtual-servers delete") == 2 and "vs_live" not in s11
+    assert "tmsh delete gtm server" not in mop          # servers are deleted only when selected
+    assert any("check the first command of step 10." in w for w in plan_for(DEAD, DEAD2).warnings)
     assert "tmsh list gtm server /Common/LTM1 > /var/tmp/bkp_server.txt" in mop
     assert "GTM servers left without virtual servers" in mop and "  /Common/LTM2\n" in mop
-    rb = section(mop, "\n10.A", "\n10.B")
-    assert rb.index("Step 0: Re-add virtual servers") < rb.index("Step 2: Add members")
+    rb = section(mop, "\n13.A", "\n13.B")
+    assert rb.index("Step 0: Re-create GTM servers") < rb.index("Step 2: Add members")
     assert ("tmsh modify gtm server /Common/LTM2 virtual-servers add "
             f"{{ /Common/vs_orphan {{ destination {DEAD2}:8443 }} }}") in rb
-    tail = mop[mop.index("\n10.B"):]
+    tail = mop[mop.index("\n13.B"):]
     assert tail.index("bkp_server.txt") < tail.index("bkp_pool.txt") < tail.index("bkp_wideip.txt")
 
 
@@ -325,7 +331,7 @@ def test_mop_for_one_unit_only_touches_that_unit():
     from f5auditdns.mop import mop_meta, mop_parts, render_mop
     plan = plan_for(DEAD2)
     unit = next(u for u in change_units(plan) if u.virtuals == [("/Common/LTM2", "/Common/vs_orphan")])
-    mop = render_mop(mop_meta(plan, generated="T"), [mop_parts(restrict(plan, [unit]))], selection="orphan VS")
+    mop = render_mop(mop_meta(plan, generated="T"), mop_parts(restrict(plan, [unit])), selection="orphan VS")
     assert "Scope: orphan VS" in mop
     assert "virtual-servers delete { /Common/vs_orphan }" in mop
     assert "vs_dead2" not in mop and "members delete" not in mop
@@ -333,33 +339,94 @@ def test_mop_for_one_unit_only_touches_that_unit():
     assert "GTM servers left without virtual servers" not in mop    # vs_dead2 is not in this selection
 
 
-def test_browser_mop_renderer_matches_python(tmp_path):
+def _js_mops(tmp_path, model, records, selections):
+    """Run static/diagram_planner.js in Node for each selection (None if node is missing)."""
     import json
     import shutil
     import subprocess
     from pathlib import Path
 
-    import pytest
-
-    from f5auditdns.decom import change_units, restrict
-    from f5auditdns.mop import mop_meta, mop_parts, render_mop
+    from f5auditdns.diagram_data import planner_data
     node = shutil.which("node")
     if not node:
+        return None
+    js = Path(__file__).resolve().parents[1] / "f5auditdns" / "static" / "diagram_planner.js"
+
+    def ids(kind, keys):
+        return [kind + "|" + "|".join(k) for k in sorted(keys)]
+    sels = [{"pools": None if s.pools is None else ids("p", [(r, p) for r, p in s.pools]),
+             "orphan_servers": None if s.orphan_servers is None else sorted(s.orphan_servers),
+             "del_pools": ids("p", s.del_pools), "del_wideips": ids("w", s.del_wideips),
+             "del_members": ids("m", s.del_members), "del_virtuals": ids("v", s.del_virtuals),
+             "del_servers": sorted(s.del_servers)} for s in selections]
+    data = tmp_path / "planner.json"
+    data.write_text(json.dumps({"data": planner_data(model, records, "CHG1"), "sels": sels}), encoding="utf-8")
+    script = (f"const P = require({json.dumps(str(js))}); const d = require({json.dumps(str(data))});"
+              "process.stdout.write(JSON.stringify(d.sels.map(s => P.buildMop(d.data, s, 'G', 'scope'))));")
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return json.loads(out)
+
+
+def test_browser_planner_matches_python(tmp_path):
+    import pytest
+
+    from f5auditdns.decom import Selection, build_plan, change_units
+    from f5auditdns.mop import mop_meta, mop_parts, render_mop
+    snap = snapshot(rules=[{"fullPath": "/Common/sel", "apiAnonymous": "pool p_lr"}])
+    model = build_model(snap)
+    records = [FreedIPRecord(DEAD, None, None, "IP"), FreedIPRecord(DEAD2, None, None, "IP")]
+    units = change_units(build_plan(model, records, change_id="CHG1"))
+    unit_pools = [set(u.pools) for u in units]
+    selections = [
+        Selection(),                                                    # whole IP list (CLI view)
+        Selection(pools=unit_pools[0], orphan_servers=set()),           # one unit
+        Selection(pools=set(), orphan_servers={"/Common/LTM2"}),        # orphan VSs only
+        Selection(pools=set(), orphan_servers=set(), del_pools={("a", "/Common/p_live")}),
+        Selection(pools=set(), orphan_servers=set(), del_wideips={("a", "/Common/keep.example.com")}),
+        Selection(pools=set(), orphan_servers=set(), del_wideips={("a", "/Common/half.example.com")}),
+        Selection(pools=set(), orphan_servers=set(), del_members={("a", "/Common/p_live", "/Common/LTM1:/Common/vs_live")}),
+        Selection(pools=set(), orphan_servers=set(), del_virtuals={("/Common/LTM1", "/Common/vs_live")}),
+        Selection(pools=set(), orphan_servers=set(), del_servers={"/Common/LTM1"}),
+        Selection(pools=unit_pools[0], orphan_servers={"/Common/LTM2"}, del_servers={"/Common/LTM2"},
+                  del_wideips={("a", "/Common/lr.example.com")}),
+    ]
+    got = _js_mops(tmp_path, model, records, selections)
+    if got is None:
         pytest.skip("node is not installed")
-    plan = plan_for(DEAD, DEAD2, rules=[{"fullPath": "/Common/sel", "apiAnonymous": "pool p_lr"}])
-    meta = mop_meta(plan, generated="2026-01-01 00:00 UTC")
-    units = change_units(plan)
-    cases = [units, units[:1], units[1:2]]
-    js = Path(__file__).resolve().parents[1] / "f5auditdns" / "static" / "diagram_simple.js"
-    for i, sel in enumerate(cases):
-        parts = [mop_parts(restrict(plan, [u])) for u in sel]
-        data = tmp_path / f"case{i}.json"
-        data.write_text(json.dumps({"meta": meta, "parts": parts}), encoding="utf-8")
-        script = (f"const {{renderMop}} = require({json.dumps(str(js))});"
-                  f"const d = require({json.dumps(str(data))});"
-                  "process.stdout.write(renderMop(d.meta, d.parts, 'scope'));")
-        out = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout
-        assert out == render_mop(meta, parts, selection="scope"), f"case {i}"
+    for i, sel in enumerate(selections):
+        plan = build_plan(model, records, change_id="CHG1", selection=sel)
+        assert got[i] == render_mop(mop_meta(plan, generated="G"), mop_parts(plan), selection="scope"), f"case {i}"
+
+
+def test_marked_objects_extend_the_plan():
+    from f5auditdns.decom import Selection, build_plan
+    from f5auditdns.mop import build_mop
+    model = build_model(snapshot())
+    none = dict(pools=set(), orphan_servers=set())
+    # deleting a Wide IP takes its pools only when no other Wide IP uses them
+    plan = build_plan(model, [], selection=Selection(**none, del_wideips={("a", "/Common/half.example.com")}))
+    assert {(w.wideip.path, w.action) for w in plan.wideips} == {("/Common/half.example.com", DELETE)}
+    assert {p.pool.path: p.action for p in plan.pools} == {}       # p_live and p_dead are used elsewhere
+    plan = build_plan(model, [], selection=Selection(**none, del_wideips={("a", "/Common/keep.example.com")}))
+    assert {p.pool.path: p.action for p in plan.pools} == {"/Common/p_mixed": DELETE}
+    assert [m.source for m in plan.members] == ["pool /Common/p_mixed is deleted"] * 2
+    # deleting a GTM server removes its VSs, the members that use them, then the server
+    plan = build_plan(model, [], selection=Selection(**none, del_servers={"/Common/LTM2"}))
+    assert [s.server for s in plan.servers] == ["/Common/LTM2"]
+    assert {va.key[1] for va in plan.virtuals} == {"/App/vs_dead2", "/Common/vs_orphan"}
+    mop = build_mop(plan)
+    s11 = section(mop, "\n11. Remove virtual servers", "\n12. Save")
+    assert s11.index("virtual-servers delete { /App/vs_dead2 /Common/vs_orphan }") < s11.index(
+        "tmsh delete gtm server /Common/LTM2")
+    rb = section(mop, "\n13.A", "\n13.B")
+    assert rb.index("tmsh create gtm server /Common/LTM2") < rb.index("virtual-servers add")
+    assert "- GTM servers to delete: 1" in mop
+    # an explicitly deleted pool referenced by a topology record goes to manual review
+    topo = [{"name": "ldns: region /Common/r1 server: pool /Common/p_live", "order": 1}]
+    plan = build_plan(build_model(snapshot(topology=topo)), [],
+                      selection=Selection(**none, del_pools={("a", "/Common/p_live")}))
+    assert {p.pool.path: p.action for p in plan.pools} == {"/Common/p_live": REVIEW}
+    assert plan.members == []
 
 
 def test_diagram_page_embeds_details_and_exports(tmp_path):
@@ -379,12 +446,14 @@ def test_diagram_page_embeds_details_and_exports(tmp_path):
     titles = [g["title"] for g in data["groups"]]
     gone, half = titles.index("/Common/gone.example.com"), titles.index("/Common/half.example.com")
     assert data["groups"][gone]["unit"] == data["groups"][half]["unit"] is not None
-    assert "selected together with" in page and "/Common/half.example.com" in page
+    assert "shares a deleted pool with" in page and "/Common/half.example.com" in page
+    assert all("pool_ids" in g for g in data["groups"])
     assert "[REMOVE] 198.51.100.10:443" in data["groups"][gone]["report"]
-    # plain diagram: details + report, but no MOP export
+    assert 'id="f5plan"' in page and "F5Planner" in page and 'id="btn-marks"' in page
+    # plain diagram: details, report and MOP of the objects marked for deletion
     assert main(["diagram", "--from-raw", str(raw), "-o", str(tmp_path / "plain")]) == 0
     plain = (tmp_path / "plain" / "f5_dns_topology.html").read_text(encoding="utf-8")
-    assert 'id="btn-mop"' not in plain and 'id="btn-report"' in plain and '"info":{' in plain
+    assert 'id="btn-mop"' in plain and 'id="btn-report"' in plain and '"info":{' in plain
 
 
 def test_shipped_decom_demo_runs(tmp_path):
@@ -413,7 +482,7 @@ def test_diagram_shows_virtual_servers_and_exports_them(tmp_path):
     orphan = titles.index("/Common/LTM2: virtual servers without pool")
     unit = data["units"][data["groups"][orphan]["unit"]]
     assert unit["virtuals"] == ["/Common/LTM2:/Common/vs_orphan"] and unit["wideips"] == []
-    assert "virtual-servers delete { /Common/vs_orphan }" in "\n".join(sum(unit["parts"]["s8b"], []))
+    assert data["groups"][orphan]["kind"] == "v" and data["groups"][orphan]["server"] == "/Common/LTM2"
     vs_rows = dict(data["info"]["v|/Common/LTM2|/Common/vs_orphan"]["rows"])
     assert vs_rows["Plan"].startswith("REMOVE") and vs_rows["Used by pools"] == "- (no pool)"
     member = dict(data["info"]["m|a|/Common/p_mixed|/Common/LTM1:/Common/vs_dead"]["rows"])
@@ -421,3 +490,94 @@ def test_diagram_shows_virtual_servers_and_exports_them(tmp_path):
     gone = data["groups"][titles.index("/Common/gone.example.com")]["report"]
     assert "GSLB virtual servers removed" in gone and "/Common/vs_dead" in gone
     assert "GSLB virtual servers to remove" in page and "GTM servers left without virtual servers" in page
+
+
+def _node_run(tmp_path, script):
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        return None
+    return subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+
+
+def test_browser_report_and_excel_export(tmp_path):
+    """Export report (tree format) and Export Excel (rows of the selection, styles kept)."""
+    import json
+    from pathlib import Path
+
+    import pytest
+
+    from f5auditdns.diagram_data import planner_data
+    raw = tmp_path / "raw"
+    snapshot().write(raw)
+    ips = tmp_path / "ips.txt"
+    ips.write_text(f"{DEAD}\n", encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["decom", "-r", str(raw), "-i", str(ips), "-o", str(out), "-c", "CHG1"]) == 0
+    model = build_model(Snapshot.read(raw))
+    data = tmp_path / "planner.json"
+    data.write_text(json.dumps(planner_data(model, [FreedIPRecord(DEAD, None, None, "IP")], "CHG1")), encoding="utf-8")
+    static = Path(__file__).resolve().parents[1] / "f5auditdns" / "static"
+    sel = {"pools": [], "orphan_servers": [], "del_pools": [], "del_wideips": ["w|a|/Common/keep.example.com"],
+           "del_members": [], "del_virtuals": [], "del_servers": []}
+    script = (f"const fs=require('fs');const P=require({json.dumps(str(static / 'diagram_planner.js'))});"
+              f"const X=require({json.dumps(str(static / 'diagram_xlsx.js'))});"
+              f"const D=JSON.parse(fs.readFileSync({json.dumps(str(data))}));const sel={json.dumps(sel)};"
+              "const pl=P.plan(D,sel);"
+              "const rep=P.report(D,pl,{device:'dns-test',selected:0,marks:sel.del_wideips});"
+              f"X.filterWorkbook(fs.readFileSync({json.dumps(str(out / 'dns-test_F5auditdns.xlsx'))}),P.excelScope(D,pl),"
+              "[['Selection export','test']]).then(async r=>{"
+              f"fs.writeFileSync({json.dumps(str(tmp_path / 'sel.xlsx'))},Buffer.from(await r.blob.arrayBuffer()));"
+              "process.stdout.write(JSON.stringify({rep:rep,host:r.host,blocked:Object.keys(P.deletedIds(pl))}));});")
+    res = _node_run(tmp_path, script)
+    if res is None:
+        pytest.skip("node is not installed")
+    res = json.loads(res)
+    rep = res["rep"]
+    assert rep.startswith("F5AuditDNS - selection report\nDevice: dns-test\nSelected: 0\n\nSummary\n")
+    assert "Wide IPs marked for deletion: 1\n  - /Common/keep.example.com [A]" in rep
+    assert "Wide IP: /Common/keep.example.com [A]  Plan: DELETE" in rep
+    assert "└── [Order 0] /Common/p_mixed (LB: round-robin | Members: 2) -- Plan: DELETE" in rep
+    assert "/Common/LTM1:/Common/vs_live -- 198.51.100.99:443 [" in rep
+    assert res["host"] == "dns-test"
+    # objects already deleted are reported so the page refuses to mark them again
+    assert {"w|a|/Common/keep.example.com", "p|a|/Common/p_mixed"} <= set(res["blocked"])
+    wb = load_workbook(tmp_path / "sel.xlsx")
+    rows = lambda ws: [dict(zip([c.value for c in ws[1]], [c.value for c in r])) for r in ws.iter_rows(min_row=2)]
+    assert [r["Wide IP"] for r in rows(wb["Wide IP Findings"])] == ["/Common/keep.example.com"]
+    assert {r["Pool"] for r in rows(wb["Pool Members"])} == {"/Common/p_mixed"}
+    ws = wb["Pool Members"]
+    col = [c.value for c in ws[1]].index("Destination IP")
+    painted = {r[col].value for r in ws.iter_rows(min_row=2) if r[col].fill.fgColor.rgb.endswith("FFF59D")}
+    assert painted == {DEAD}                                   # yellow IPs survive the copy
+    assert wb["Pool Members"].auto_filter.ref.endswith(str(ws.max_row))
+    summary = [r for r in wb["Summary"].iter_rows(values_only=True)]
+    assert ("Selection export", "test") in summary
+    assert len(rows(wb["Collection Health"])) == len(rows(load_workbook(out / "dns-test_F5auditdns.xlsx")["Collection Health"]))
+
+
+def test_marks_never_delete_the_parent_on_their_own():
+    """A pool or Wide IP left empty by objects marked by hand stays, unless it is marked too."""
+    from f5auditdns.decom import Selection, build_plan
+    from f5auditdns.mop import build_mop
+    model = build_model(snapshot())
+    none = dict(pools=set(), orphan_servers=set())
+    # pool p_mixed deleted by hand: keep.example.com loses its only pool but stays
+    plan = build_plan(model, [], selection=Selection(**none, del_pools={("a", "/Common/p_mixed")}))
+    wa = next(w for w in plan.wideips if w.wideip.path == "/Common/keep.example.com")
+    assert wa.action == DETACH and wa.remaining == [] and "not selected for deletion" in wa.reasons[0]
+    mop = build_mop(plan)
+    assert "tmsh delete gtm wideip" not in mop
+    assert "/Common/keep.example.com  <-  remove p_mixed  [no pools left]" in mop
+    # the only member of p_live removed by hand: the pool stays, empty
+    plan = build_plan(model, [], selection=Selection(
+        **none, del_members={("a", "/Common/p_live", "/Common/LTM1:/Common/vs_live")}))
+    assert [(p.pool.path, p.action, len(p.remaining)) for p in plan.pools] == [("/Common/p_live", KEEP, 0)]
+    assert plan.wideips == []
+    # marking the Wide IP too deletes it
+    plan = build_plan(model, [], selection=Selection(**none, del_pools={("a", "/Common/p_mixed")},
+                                                     del_wideips={("a", "/Common/keep.example.com")}))
+    assert [(w.wideip.path, w.action) for w in plan.wideips] == [("/Common/keep.example.com", DELETE)]
+    # the IP list still deletes what it empties
+    assert {w.wideip.path: w.action for w in plan_for(DEAD, DEAD2).wideips}["/Common/gone.example.com"] == DELETE

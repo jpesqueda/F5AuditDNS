@@ -24,6 +24,8 @@ class Group:
     pools: list[Pool]
     matched: set[str] = field(default_factory=set)   # node ids that matched the filter
     virtuals: list = field(default_factory=list)     # GSLB VSs without pool (decommission view only)
+    server: str | None = None                        # GTM server shown alone (finding: no virtual servers)
+    finding: str = ""                                # cleanup finding shown in the optional section
 
 
 # --------------------------------------------------------------------------- filtering
@@ -140,6 +142,13 @@ def _columns(g: Group, model: GslbModel):
                         cols[4].append((did, short(dc), dc))
                     if (sid, did) not in edges:
                         edges.append((sid, did))
+    if g.server and not g.virtuals:
+        sid = nid("s", g.server)
+        cols[3].append((sid, short(g.server), g.server))
+        dc = model.datacenter_of(g.server)
+        if dc:
+            cols[4].append((nid("d", dc), short(dc), dc))
+            edges.append((sid, nid("d", dc)))
     for v in g.virtuals:
         vid = nid("v", v.server, v.name)
         endpoint = v.ip + (f":{v.port}" if v.port is not None else "")
@@ -162,6 +171,7 @@ def _columns(g: Group, model: GslbModel):
 
 def _svg_group(g: Group, model: GslbModel, health: dict[str, str], actions: dict[str, str]) -> tuple[str, int]:
     cols, edges = _columns(g, model)
+    empty_nodes = {nid("p", p.rr, p.path) for p in g.pools if p.members is not None and not p.members}
     rows = max(1, *(len(c) for c in cols))
     height = GAP_TOP + rows * ROW + 8
     pos: dict[str, tuple[float, float, int]] = {}
@@ -184,9 +194,11 @@ def _svg_group(g: Group, model: GslbModel, health: dict[str, str], actions: dict
         for node, label, tip in items:
             _, y, _ = pos[node]
             fill, stroke, badge = ACTION_STYLE.get(actions.get(node, ""), ("#ffffff", "#cbd5e1", ""))
+            if not badge and node in empty_nodes:
+                fill, stroke, badge = "#f8fafc", "#94a3b8", "EMPTY"
             matched = node in g.matched and node not in actions
             dot = HEALTH_COLORS.get(health.get(node, ""), "")
-            maxchars = int(w / 7) - (len(badge) + 3 if badge else 2)
+            maxchars = int(w / 7) - (len(badge) + 3 if badge else 9)    # room for a live "DELETE" badge
             text = label if len(label) <= maxchars else label[:maxchars - 1] + "…"
             dash = ' stroke-dasharray="4 3"' if actions.get(node) in ("remove", "delete") else ""
             hit = " hit" if matched else ""
@@ -195,8 +207,7 @@ def _svg_group(g: Group, model: GslbModel, health: dict[str, str], actions: dict
                 f'<rect x="{x}" y="{y}" width="{w}" height="{BOX}" rx="5" fill="{fill}" stroke="{stroke}"{dash}/>'
                 + (f'<circle cx="{x + 10}" cy="{y + BOX / 2}" r="4" fill="{dot}"/>' if dot else "")
                 + f'<text x="{x + (20 if dot else 8)}" y="{y + 17}">{html.escape(text)}</text>'
-                + (f'<text class="badge" x="{x + w - 6}" y="{y + 17}" fill="{stroke}">{badge}</text>'
-                   if badge else "") + "</g>")
+                + f'<text class="badge" x="{x + w - 6}" y="{y + 17}" fill="{stroke}">{badge}</text>' + "</g>")
     return "".join(parts), height
 
 
@@ -228,6 +239,14 @@ svg{display:block} .node text{font-size:12px;fill:#0f172a} .badge{font-size:10px
 .ghead .tag.delete{background:#fee2e2;color:#b91c1c} .ghead .tag.detach{background:#fef3c7;color:#92400e}
 .ghead .tag.members{background:#ecfdf5;color:#166534} .ghead .tag.vs{background:#fee2e2;color:#b91c1c} .ghead .tag.review{background:#ffedd5;color:#9a3412}
 .ghead .linked{color:#64748b} .group.picked{outline:2px solid #2563eb}
+.ghead .tag.finding{background:#ede9fe;color:#5b21b6} .ghead .tag.live{background:#ede9fe!important;color:#6d28d9!important} .ghead .acts{margin-left:auto;display:flex;gap:6px}
+.ghead .acts button{padding:2px 8px;font-size:11px;background:#f1f5f9} .ghead .acts button.on{background:#7c3aed;color:#fff}
+.group.finding{border-style:dashed} body:not(.show-findings) .group.finding{display:none}
+.node.marked rect{stroke:#7c3aed!important;stroke-width:3;stroke-dasharray:6 3}
+button.mark{background:#7c3aed;color:#fff} #btn-marks.has{background:#7c3aed;color:#fff}
+#panel .marks li{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid #f1f5f9;word-break:break-all}
+#panel .marks a{color:#b91c1c;cursor:pointer;text-decoration:none} #panel .preview{font-size:12px;background:#f8fafc;padding:8px;border-radius:6px}
+.findtoggle{display:flex;gap:4px;align-items:center;font-size:12px;cursor:pointer}
 button{padding:6px 10px;border-radius:5px;border:0;background:#e2e8f0;color:#0f172a;cursor:pointer;font:inherit}
 button.primary{background:#2563eb;color:#fff} button:disabled{opacity:.45;cursor:default}
 #selcount{font-size:12px;opacity:.85}
@@ -242,8 +261,11 @@ body.panel-open main{margin-right:430px}
 </style></head><body><header><h1>__TITLE__</h1><div class="meta">__META__</div>
 <div class="bar"><input id="q" placeholder="Filter by Wide IP, pool, server or IP…" oninput="f()">__SELECT__
 <span id="count"></span>
-<span id="selcount"></span><button onclick="selectVisible(true)">Select visible</button><button onclick="selectVisible(false)">Clear</button>
-__EXPORT__<button id="btn-report" class="primary" onclick="exportReport()">Export report (.txt)</button>
+<span id="selcount"></span><button onclick="selectVisible(true)">Select visible</button><button onclick="clearAll()" title="Untick every Wide IP and empty the delete list">Clear all</button>
+__FINDTOGGLE__<button id="btn-marks" onclick="showMarks()">Delete list (0)</button>
+<button id="btn-mop" class="primary" onclick="exportMop()">Export MOP (.txt)</button><button id="btn-report" class="primary" onclick="exportReport()">Export report (.txt)</button>
+<button id="btn-xlsx" class="primary" onclick="exportExcel()" title="Pick the decom workbook (&lt;hostname&gt;_F5auditdns.xlsx) to write a copy with only the selection">Export Excel (.xlsx)</button>
+<input type="file" id="xlsx-file" accept=".xlsx" style="display:none">
 <div class="legend">
 <span><i style="background:#16a34a"></i>Available</span><span><i style="background:#dc2626"></i>Offline</span>
 <span><i style="background:#64748b"></i>Disabled</span><span><i style="background:#94a3b8"></i>No data</span>
@@ -251,17 +273,21 @@ __EXPORT__<button id="btn-report" class="primary" onclick="exportReport()">Expor
 <div class="cols">__COLS__</div>__GROUPS__</main>
 <aside id="panel"><button class="x" onclick="closePanel()">✕</button><div class="body"></div></aside>
 <script type="application/json" id="f5data">__DATA__</script>
+<script type="application/json" id="f5plan">__PLAN__</script>
+<script>__PLANNER__</script>
 <script>__JS__</script>
 <script>function f(){var q=document.getElementById('q').value.toLowerCase(),n=0,
 a=document.getElementById('a'),av=a?a.value:'';
-document.querySelectorAll('.group').forEach(function(g){var s=(!q||g.dataset.t.indexOf(q)>=0)&&(!av||g.dataset.a==av);
-g.classList.toggle('hidden',!s);if(s)n++});document.getElementById('count').textContent=n+' Wide IP(s) shown'}f()</script>
+sf=document.getElementById('showf');document.body.classList.toggle('show-findings',!!(sf&&sf.checked));
+document.querySelectorAll('.group').forEach(function(g){var s=(!q||g.dataset.t.indexOf(q)>=0)&&(!av||g.dataset.a==av)
+&&(!g.classList.contains('finding')||(sf&&sf.checked));
+g.classList.toggle('hidden',!s);if(s)n++});document.getElementById('count').textContent=n+' group(s) shown'}f()</script>
 </body></html>"""
 
 
 SELECT = ('<select id="a" onchange="f()" style="padding:6px;border-radius:5px;border:0">'
           '<option value="">All Wide IPs</option><option value="delete">Wide IP is deleted</option>'
-          '<option value="detach">Wide IP stays, a pool is removed</option>'
+          '<option value="keep">Wide IP stays (a pool may be removed)</option>'
           '<option value="members">Only members are removed</option><option value="review">Review</option>'
           '<option value="vs">Virtual servers without pool</option></select>')
 
@@ -269,14 +295,23 @@ SELECT = ('<select id="a" onchange="f()" style="padding:6px;border-radius:5px;bo
 def render_simple_html(model: GslbModel, groups: list[Group], output: str | Path, *,
                        title: str = "F5 DNS - GSLB", health: dict[str, str] | None = None,
                        actions: dict[str, str] | None = None, note: str = "",
-                       summary_html: str = "", plan=None) -> Path:
-    """``plan`` (a DecomPlan) enables the "Export MOP" button for the selected Wide IPs."""
+                       summary_html: str = "", plan=None, records: list | None = None,
+                       change_id: str = "") -> Path:
+    """Write the diagram page.
+
+    ``plan`` (the full DecomPlan) colours the boxes and links the Wide IPs that must be
+    changed together; ``records`` (the IP list) feeds the in-browser planner, which builds
+    the MOP of the selection plus the objects marked for deletion.
+    """
+    import json
     from importlib import resources
-    from .diagram_data import diagram_payload, payload_json
+    from .diagram_data import diagram_payload, payload_json, planner_data
     health, actions = health or {}, actions or {}
     payload = diagram_payload(model, groups, health, plan)
-    tags = {"delete": "DELETE", "detach": "REMOVE POOL", "members": "MEMBERS ONLY", "review": "REVIEW",
-            "vs": "VIRTUAL SERVERS ONLY"}
+    # objects the IP-list plan already deletes: the page does not offer to mark them again
+    payload["actions"] = {k: v for k, v in actions.items() if v in ("delete", "remove")}
+    tags = {"delete": "DELETE", "detach": "REMOVE POOL", "keep": "KEEP", "members": "MEMBERS ONLY",
+            "review": "REVIEW", "vs": "VIRTUAL SERVERS ONLY"}
     blocks = []
     for i, g in enumerate(groups):
         svg, h = _svg_group(g, model, health, actions)
@@ -285,31 +320,62 @@ def render_simple_html(model: GslbModel, groups: list[Group], output: str | Path
             label for col in cols for _, label, _ in col)
         wact = (actions.get(nid("w", g.wideip.rr, g.wideip.path), "members") if g.wideip
                 else "vs" if g.virtuals else "members")
-        gtitle = (g.wideip.path if g.wideip else f"{g.pools[0].path} (pool without Wide IP)" if g.pools
-                  else f"{g.virtuals[0].server}: virtual servers without pool")
-        unit = payload["groups"][i]["unit"]
-        others = [w for w in (payload["units"][unit]["wideips"] if unit is not None else []) if w != gtitle]
+        gtitle = payload["groups"][i]["title"]
+        # Wide IPs that also use a pool this group deletes: the MOP removes the pool from them too
+        others = []
+        if g.wideip and plan is not None:
+            for p in g.pools:
+                if actions.get(nid("p", p.rr, p.path)) == "delete":
+                    others += [w.path for w in model.wideips.values()
+                               if w.key != g.wideip.key and any(r.key == p.key for r in w.pools or [])]
+            others = list(dict.fromkeys(others))
+        # quick "mark for deletion" buttons: [label, [node ids]]
+        acts = []
+        if g.wideip:
+            acts.append(["Delete Wide IP", [nid("w", g.wideip.rr, g.wideip.path)]])
+        empty = [nid("p", p.rr, p.path) for p in g.pools if p.members is not None and not p.members]
+        if empty:
+            acts.append([f"Delete empty pool{'s' if len(empty) > 1 else ''} ({len(empty)})", empty])
+        if not g.wideip and g.pools and not empty:
+            acts.append(["Delete pool", [nid("p", g.pools[0].rr, g.pools[0].path)]])
+        if g.server and not g.virtuals:
+            acts.append(["Delete GTM server", [nid("s", g.server)]])
+        buttons = "".join(f'<button type="button" class="markbtn" data-marks="{html.escape(json.dumps(ids))}">'
+                          f'{html.escape(label)}</button>' for label, ids in acts)
+        tag = (f'<span class="tag finding">FINDING: {FINDINGS[g.finding]}</span>' if g.finding
+               else f'<span class="tag {wact}">{tags[wact]}</span>' if actions else "")
         head = (f'<div class="ghead"><label><input type="checkbox" class="sel" data-g="{i}"> '
-                f'<b>{html.escape(gtitle)}</b></label>'
-                + (f'<span class="tag {wact}">{tags[wact]}</span>' if actions else "")
-                + (f'<span class="linked">selected together with {html.escape(", ".join(others))} (shared pool or virtual server)</span>'
-                   if others else "") + "</div>")
-        blocks.append(f'<div class="group" data-a="{wact}" data-t="{html.escape(search.lower())}">{head}'
+                f'<b>{html.escape(gtitle)}</b></label>{tag}'
+                + (f'<span class="linked">shares a deleted pool with {html.escape(", ".join(others[:3]))}'
+                   f'{f" and {len(others) - 3} more" if len(others) > 3 else ""} '
+                   f'(the MOP also removes the pool from it)</span>' if others else "")
+                + (f'<span class="acts">{buttons}</span>' if buttons else "") + "</div>")
+        css = "group finding" if g.finding else "group"
+        blocks.append(f'<div class="{css}" data-a="{"finding" if g.finding else wact}" '
+                      f'data-t="{html.escape(search.lower())}">{head}'
                       f'<svg width="1440" height="{h}" viewBox="0 0 1440 {h}">{svg}</svg></div>')
+    findings = sum(1 for g in groups if g.finding)
+    toggle = (f'<label class="findtoggle"><input type="checkbox" id="showf" onchange="f()"> '
+              f'Cleanup findings ({findings})</label>' if findings else "")
     cols = "".join(f'<div style="position:absolute;left:{x + 20}px">{t}</div>' for t, x, _ in COLS)
     legend = ('<span style="color:#fca5a5">▭ delete</span><span style="color:#fcd34d">▭ remove pool</span>'
               '<span style="color:#86efac">▭ keep</span>' if actions else "")
+    legend += '<span style="color:#c4b5fd">▭ marked for deletion</span>'
+    shown = sum(1 for g in groups if not g.finding)
     meta = (f"Device: {html.escape(model.host)} · Snapshot: {html.escape(model.collected_at)} · "
-            f"{len(groups)} group(s) · Read only" + (f" · {html.escape(note)}" if note else ""))
+            f"{shown} group(s) · Read only" + (f" · {html.escape(note)}" if note else ""))
     page = (PAGE.replace("__TITLE__", html.escape(title)).replace("__META__", meta)
             .replace("__LEGEND__", legend).replace("__SUMMARY__", summary_html)
-            .replace("__SELECT__", SELECT if actions else "")
-            .replace("__EXPORT__", '<button id="btn-mop" class="primary" onclick="exportMop()">Export MOP (.txt)</button>'
-                     if plan is not None else "")
+            .replace("__SELECT__", SELECT if actions else "").replace("__FINDTOGGLE__", toggle)
             .replace("__COLS__", f'<div style="position:relative;height:16px;width:1440px">{cols}</div>')
             .replace("__GROUPS__", "\n".join(blocks) or '<p style="padding:20px">No matches.</p>'))
-    js = resources.files("f5auditdns").joinpath("static/diagram_simple.js").read_text(encoding="utf-8")
-    page = page.replace("__DATA__", payload_json(payload)).replace("__JS__", js.replace("</", "<\\/"))
+    static = resources.files("f5auditdns").joinpath("static")
+    js = static.joinpath("diagram_simple.js").read_text(encoding="utf-8")
+    planner = (static.joinpath("diagram_planner.js").read_text(encoding="utf-8") + "\n"
+               + static.joinpath("diagram_xlsx.js").read_text(encoding="utf-8"))
+    plan_json = payload_json(planner_data(model, list(records or []), change_id, health=health))
+    page = (page.replace("__DATA__", payload_json(payload)).replace("__PLAN__", plan_json)
+            .replace("__PLANNER__", planner.replace("</", "<\\/")).replace("__JS__", js.replace("</", "<\\/")))
     target = Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(page, encoding="utf-8")
@@ -374,6 +440,9 @@ def health_index(audit) -> dict[str, str]:
         out[nid("m", r["Type"].lower(), r["Pool"], r["Member"])] = r.get("Health", "")
     for r in audit.servers:
         out[nid("s", r["Server"])] = r.get("Health", "")
+    for r in getattr(audit, "virtuals", []) or []:
+        if r.get("Server") and r.get("Virtual Server"):
+            out[nid("v", r["Server"], r["Virtual Server"])] = r.get("Health", "")
     return out
 
 
@@ -387,7 +456,8 @@ def decom_actions(plan) -> dict[str, str]:
     for pa in plan.pools:
         out[nid("p", pa.pool.rr, pa.pool.path)] = {DELETE: "delete", REVIEW: "review"}.get(pa.action, "keep")
     for wa in plan.wideips:
-        out[nid("w", wa.wideip.rr, wa.wideip.path)] = {DELETE: "delete", DETACH: "detach",
+        # a Wide IP that keeps its other pools stays: green KEEP (its removed pool is shown in red)
+        out[nid("w", wa.wideip.rr, wa.wideip.path)] = {DELETE: "delete", DETACH: "keep",
                                                         REVIEW: "review"}[wa.action]
     for va in plan.virtuals:
         out[nid("v", va.virtual.server, va.virtual.name)] = "remove"
@@ -423,6 +493,35 @@ def decom_summary_html(plan) -> str:
     if review:
         cards.append(card("mod", "Manual review", review))
     return '<div class="summary">' + "".join(cards) + "</div>"
+
+
+FINDINGS = {"wip_no_pools": "WIDE IP WITHOUT POOLS", "empty_pool": "EMPTY POOL", "unused_pool": "POOL WITHOUT WIDE IP",
+            "empty_server": "GTM SERVER WITHOUT VIRTUAL SERVERS"}
+
+
+def findings_groups(model: GslbModel, shown: list[Group]) -> list[Group]:
+    """Cleanup findings not already drawn, for the optional "cleanup findings" section."""
+    wips = {g.wideip.key for g in shown if g.wideip}
+    pools = {p.key for g in shown for p in g.pools}
+    used = {r.key for w in model.wideips.values() for r in w.pools or []}
+    out: list[Group] = []
+    for w in sorted(model.wideips.values(), key=lambda w: (w.path, w.rr)):
+        if w.key in wips:
+            continue
+        wpools = [model.pools[r.key] for r in w.pools or [] if r.key in model.pools]
+        wpools = list({p.key: p for p in wpools}.values())
+        if not w.pools:
+            out.append(Group(w, [], finding="wip_no_pools"))
+        elif any(p.members is not None and not p.members for p in wpools):
+            out.append(Group(w, wpools, finding="empty_pool"))
+    for key, pool in sorted(model.pools.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        if key not in used and key not in pools:
+            out.append(Group(None, [pool], finding="unused_pool"))
+    has_vs = {srv for srv, _ in model.virtuals}
+    for srv in sorted(model.servers):
+        if srv not in has_vs:
+            out.append(Group(None, [], server=srv, finding="empty_server"))
+    return out
 
 
 def decom_groups(model: GslbModel, plan) -> list[Group]:

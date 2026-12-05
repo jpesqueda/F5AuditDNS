@@ -11,7 +11,14 @@ The demo covers every decommission case:
   api.example.com     one of two pools becomes empty     -> pool removed from the Wide IP
   portal.example.com  last-resort pool becomes empty     -> last-resort-pool none
   vs_api_8443         GSLB virtual server used by no pool -> removed from its GTM server
+  reports.example.com keeps only an EMPTY pool           -> mark it in the diagram to delete the Wide IP too
 Every GSLB virtual server on a retired IP is removed from its GTM server once no pool uses it.
+
+Cleanup findings for the diagram ("Cleanup findings" toggle, "Mark for deletion"):
+  pool_reports_old    empty pool still referenced by reports.example.com
+  old.example.com     Wide IP without pools
+  pool_unused         pool that no Wide IP uses
+  BIGIP-DC2-OLD       GTM server without virtual servers
 """
 from __future__ import annotations
 
@@ -34,7 +41,9 @@ def build() -> Snapshot:
     d = snap.datasets
     d["gtm_datacenter"] = [{"fullPath": "/Common/DC1"}, {"fullPath": "/Common/DC2"}]
     d["gtm_server"] = [{"fullPath": "/Common/BIGIP-DC1", "datacenter": "/Common/DC1", "product": "bigip"},
-                       {"fullPath": "/Common/BIGIP-DC2", "datacenter": "/Common/DC2", "product": "bigip"}]
+                       {"fullPath": "/Common/BIGIP-DC2", "datacenter": "/Common/DC2", "product": "bigip"},
+                       {"fullPath": "/Common/BIGIP-DC2-OLD", "datacenter": "/Common/DC2", "product": "bigip"}]
+    d["server_virtuals::/Common/BIGIP-DC2-OLD"] = []
     d["server_virtuals::/Common/BIGIP-DC1"] = [
         {"name": "vs_legacy_443", "fullPath": "/Common/vs_legacy_443", "destination": f"{RETIRED[0]}:443"},
         {"name": "vs_legacy_80", "fullPath": "/Common/vs_legacy_80", "destination": f"{RETIRED[0]}:80"},
@@ -48,6 +57,9 @@ def build() -> Snapshot:
         "/Common/pool_legacy_80": [("/Common/BIGIP-DC1:/Common/vs_legacy_80", 0)],
         "/Common/pool_live": [("/Common/BIGIP-DC1:/Common/vs_shop_443", 0)],
         "/Common/pool_fallback": [("/Common/BIGIP-DC2:/Apps/vs_api_443", 0)],
+        "/Common/pool_reports": [("/Common/BIGIP-DC1:/Common/vs_legacy_80", 0)],
+        "/Common/pool_reports_old": [],
+        "/Common/pool_unused": [("/Common/BIGIP-DC1:/Common/vs_shop_443", 0)],
     }
     d["gtm_pool_a"] = [{"fullPath": p, "loadBalancingMode": "round-robin", "ttl": 30,
                         "monitor": "/Common/gateway_icmp"} for p in pools]
@@ -58,6 +70,8 @@ def build() -> Snapshot:
         "/Common/legacy.example.com": (["pool_legacy_dc1", "pool_legacy_80"], None),
         "/Common/api.example.com": (["pool_live", "pool_legacy_dc1"], None),
         "/Common/portal.example.com": (["pool_live"], "/Common/pool_fallback"),
+        "/Common/reports.example.com": (["pool_reports", "pool_reports_old"], None),
+        "/Common/old.example.com": ([], None),
     }
     d["gtm_wideip_a"] = []
     for path, (wpools, last_resort) in wideips.items():

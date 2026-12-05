@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "f5auditdns"
-version = "0.7.2"
+version = "0.7.3"
 description = "Read-only audit, IP-driven decommission planning and diagrams for F5 BIG-IP DNS (GTM/GSLB)"
 readme = "README.md"
 requires-python = ">=3.9"

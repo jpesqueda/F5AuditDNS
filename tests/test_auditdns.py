@@ -240,9 +240,9 @@ def test_help_includes_hostname_and_insecure_examples(capsys):
             cli.main(command + ["--help"])
         assert result.value.code == 0
         output = capsys.readouterr().out
-        assert "f5auditdns.com" in output
+        assert "dns01.example.com" in output
         assert "--insecure" in output
-        assert "\\raw_dns" in output or command == ["validate"]
+        assert "\\DNS_RAW" in output or command == ["validate"]
 
 
 def test_default_dir_same_minute_collision_uses_sequence(tmp_path, monkeypatch):

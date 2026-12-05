@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.7.3] — 2026-12-04
+
+- **Mark extra objects for deletion in the diagram.** Click a Wide IP, pool, pool member, GSLB virtual server or
+  GTM server and use **Mark for deletion**, or the buttons in each group header (**Delete Wide IP**,
+  **Delete empty pool**, **Delete GTM server**). The **Delete list** panel shows what is marked, can mark all
+  empty pools at once and previews the effect. Marks are kept in the browser per device and snapshot.
+- **Export MOP is computed in the browser** for the selected Wide IPs plus the marked objects, with no new run:
+  `static/diagram_planner.js` is a line-by-line port of the Python planner; tests run it in Node and compare the
+  MOP with Python byte for byte. Dependencies are expanded automatically:
+  - a deleted Wide IP takes its pools only when no other Wide IP uses them;
+  - a deleted pool removes its members first and is detached from its Wide IPs (a Wide IP left without pools is
+    deleted);
+  - a deleted GTM server removes its virtual servers (and the pool members that use them) and is deleted last;
+  - topology records and distributed applications block a deletion (manual review); iRule mentions are listed
+    for step 3.
+- Objects that the plan already deletes cannot be marked again (the button is disabled and says why), and a mark
+  that a newer one makes redundant (for example a pool of a Wide IP marked later) is dropped from the list.
+- A Wide IP that keeps other pools is green **KEEP** (its removed pool stays red). The filter option is now "Wide IP stays".
+- The summary cards follow the selection: with nothing ticked or marked they show the IP-list totals; once you tick or
+  mark something they show what that selection changes (Wide IPs, pools, members, virtual servers, GTM servers).
+- Every object is marked on its own: a Wide IP, a pool, a virtual server or a member, in any combination. Marking or
+  unmarking one never changes another mark, and the group checkbox only sets the MOP scope.
+- Only the objects you mark by hand turn **purple** (labelled DELETE): a pool, Wide IP, member or virtual server
+  (a marked virtual server is shown on its member). Everything else keeps the colours of the IP-list plan, so a pool
+  that keeps members stays green. The side panel explains what the mark implies ("its virtual server ... is deleted").
+- Every mark is individual: marking a pool, member or virtual server never ticks a group and never deletes its parent.
+  A pool or Wide IP left empty by hand marks **stays** (the MOP shows `[no pools left]`), unless you mark it too.
+  Emptying by the IP list still deletes the pool / Wide IP as before. Unticking a group drops the marks shown only there.
+- **Clear all** unticks every Wide IP and empties the delete list.
+- Each checkbox now selects only its own Wide IP (before, Wide IPs sharing a pool or virtual server were all ticked
+  together). The plan still adds what depends on the selection: a deleted pool is also removed from the other Wide
+  IPs that use it, and a virtual server still used by another pool is kept.
+- **Export report** uses a new layout: summary of the selection, the marked objects by type, manual review, and a
+  dependency tree per Wide IP (state, LB mode, iRules, pools in order, members with IP:port, state and plan),
+  plus the GTM servers that lose virtual servers.
+- **Export Excel (.xlsx)**: pick the workbook that `decom` wrote and download a copy with only the rows of the
+  selection (same colours, yellow IPs and filters). It runs in the browser, needs no library and does not change
+  the original file.
+- **Cleanup findings** (optional, off by default): empty pools, Wide IPs without pools, pools without a Wide IP and
+  GTM servers without virtual servers, each with a mark button. Empty pools get an `EMPTY` badge.
+- **New MOP layout**: no code fences; 1 Backups, 2 Verify Wide IP, 3 Verify iRules, 4 Delete Wide IP, 5 Remove
+  pool from Wide IP, 6 Remove pool members, 7 Verify pool, 8 Verify pool references, 9 Remove pool, 10 Verify
+  virtual servers references (grouped per GTM server), 11 Remove virtual servers (one command per GTM server,
+  then the selected GTM servers), 12 Save config, 13.A Rollback (Step 0 re-creates GTM servers and virtual
+  servers) and 13.B Rollback from the backup files.
+- **CLI**: `--help` shows the workflow and examples for every mode; short options are uniform across commands:
+  `-ho/--host`, `-u/--user`, `-p/--password`, `-o/--output`, `-r/--raw`, `-i/--ips`, `-c/--change-id`,
+  `-f/--filter`. The old long names still work.
+- The Excel report is written much faster on large devices (no more quadratic cell styling).
+
 ## [0.7.2] — 2026-12-02
 
 - `decom` now also removes the **GSLB virtual servers** of the retired IPs from their GTM server, once no remaining
