@@ -10,8 +10,8 @@ from f5auditdns.ltm_compare import LtmInventory, LtmSnapshotError, parse_ltm_map
 from test_auditdns import sample
 
 
-def ltm_snapshot(tmp_path, *, virtuals, host="ltm-gdl", denied=False):
-    path = tmp_path / "ltm_gdl_raw"
+def ltm_snapshot(tmp_path, *, virtuals, host="ltm-dc1", denied=False):
+    path = tmp_path / "ltm_dc1_raw"
     path.mkdir()
     (path / "_meta.json").write_text(json.dumps({
         "collected_at": "2026-11-11T20:00:00Z", "host": host,

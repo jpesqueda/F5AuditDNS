@@ -1,6 +1,6 @@
 # F5AuditDNS — Read-only BIG-IP DNS / GSLB Cleanup Auditor
 
-**Version:** `0.5.4` (development package; awaiting CI/release)  
+**Version:** `0.7.0` · IP decommission: [DECOM_GUIDE_EN.md](DECOM_GUIDE_EN.md)  
 **Requirements:** Python 3.9+, Windows / Linux / macOS  
 **Project:** https://github.com/jpesqueda/F5AuditDNS
 
@@ -51,7 +51,7 @@ collection or BIG-IP connection is necessary:
 f5auditdns analyze --from-raw ".\dns_raw" --virtual-server "vs_app" -o ".\VS_Search.xlsx"
 
 # Specific GSLB Server + Virtual Server (avoid collisions across servers):
-f5auditdns analyze --from-raw ".\dns_raw" --virtual-server "/Common/GDL-F5:/Common/vs_app" -o ".\Scoped_VS.xlsx"
+f5auditdns analyze --from-raw ".\dns_raw" --virtual-server "/Common/BIGIP-DC1:/Common/vs_app" -o ".\Scoped_VS.xlsx"
 
 # One generic object or IP:
 f5auditdns analyze --from-raw ".\dns_raw" --object "/Common/pool_app" -o ".\Pool_Search.xlsx"
@@ -177,8 +177,8 @@ All original report columns stay in place; new attributes are appended to corres
 ## Example report from fabricated fixtures
 
 ```powershell
-f5auditdns analyze --from-raw .\examples\raw_cleanup_simulado `
-  --ltm-raw-dir .\examples\ltm_raws_multi_simulado `
+f5auditdns analyze --from-raw .\examples\raw_cleanup_simulated `
+  --ltm-raw-dir .\examples\ltm_raws_multi_simulated `
   --freed-ip-file .\examples\decommissioned_ips_SIMULATED.txt `
   -o .\DNS_Cleanup_SIMULATED.xlsx
 ```
@@ -224,7 +224,7 @@ The diagram opens in **Focused View** (one Wide IP at a time), with 25-item pagi
 
 1. Capture complete original TMSH read-only: `f5auditdns backup-tmsh -ho dns01.example.test -u auditor -o .\DNS_TMSH_Backup`.
 2. Produce Excel rollback evidence: `f5auditdns analyze --from-raw .\DNS_RAW --tmsh-backup-dir .\DNS_TMSH_Backup -o .\Audit.xlsx`.
-3. For an approved change, prepare an exact-match `Approved_Changes.txt` manifest containing `APPROVED|MEMBER|a|/Common/pool_app|/Common/GDL-F5:/Common/vs_app|CHG-12345`.
+3. For an approved change, prepare an exact-match `Approved_Changes.txt` manifest containing `APPROVED|MEMBER|a|/Common/pool_app|/Common/BIGIP-DC1:/Common/vs_app|CHG-12345`.
 4. Add `--approval-file .\Approved_Changes.txt --procedure-txt .\Cleanup_Procedure.txt` to generate a **non-executable** change procedure.
 
 `CAPTURED - VERIFY TMSH SYNTAX` indicates a captured object definition, not a successful restoration test. Do not rely on the generated commands as exact without verifying syntax, non-default and inherited settings, object ownership, dependencies, sync group and platform version. Pool removal remains blocked when known dependencies or unapproved members exist. Original TMSH files are confidential; never commit or share them.

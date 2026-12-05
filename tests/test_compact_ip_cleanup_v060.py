@@ -16,7 +16,7 @@ from f5auditdns.rollback_engine import enrich_rollback
 from f5auditdns.tmsh_backup import TmshBackup
 
 ROOT=Path(__file__).resolve().parent.parent
-RAW=ROOT/'examples'/'raw_cleanup_simulado'
+RAW=ROOT/'examples'/'raw_cleanup_simulated'
 TM=ROOT/'examples'/'tmsh_backup_SIMULATED'
 
 

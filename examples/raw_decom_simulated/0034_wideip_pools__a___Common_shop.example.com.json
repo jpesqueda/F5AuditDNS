@@ -1,0 +1,12 @@
+{
+  "collection_id": "decom-demo",
+  "key": "wideip_pools::a::/Common/shop.example.com",
+  "data": [
+    {
+      "name": "pool_shop",
+      "partition": "Common",
+      "order": 0,
+      "ratio": 1
+    }
+  ]
+}

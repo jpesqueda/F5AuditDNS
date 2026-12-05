@@ -1,0 +1,21 @@
+{
+  "collection_id": "decom-demo",
+  "key": "server_virtuals::/Common/BIGIP-DC1",
+  "data": [
+    {
+      "name": "vs_legacy_443",
+      "fullPath": "/Common/vs_legacy_443",
+      "destination": "198.51.100.10:443"
+    },
+    {
+      "name": "vs_legacy_80",
+      "fullPath": "/Common/vs_legacy_80",
+      "destination": "198.51.100.10:80"
+    },
+    {
+      "name": "vs_shop_443",
+      "fullPath": "/Common/vs_shop_443",
+      "destination": "198.51.100.99:443"
+    }
+  ]
+}

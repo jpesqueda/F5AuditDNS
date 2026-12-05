@@ -11,13 +11,13 @@ from pathlib import Path
 from f5auditdns.collector import Snapshot
 
 ROOT = Path(__file__).resolve().parent
-source = Snapshot.read(ROOT / "raw_simulado")
+source = Snapshot.read(ROOT / "raw_simulated")
 source.meta["collection_id"] = "simulated-dns-cleanup-2026-v02"
 source.meta["host"] = "dns01.example.test"
 source.meta["device_hostname"] = "dns01.example.test"
 source.meta["collected_at"] = "2026-11-11T20:05:00+00:00"
 source.datasets["gtm_server"][0]["virtualServerDiscovery"] = "disabled"
-source.datasets["server_virtuals::/Common/GDL-F5"].append({
+source.datasets["server_virtuals::/Common/BIGIP-DC1"].append({
     "name": "vs_retired", "fullPath": "/Common/vs_retired",
     "destination": "192.0.2.200:443", "enabled": True,
 })
@@ -28,7 +28,7 @@ source.datasets["gtm_pool_a"].extend([
      "loadBalancingMode": "round-robin"},
 ])
 source.datasets["pool_members::a::/Common/pool_retired"] = [
-    {"name": "/Common/GDL-F5:/Common/vs_retired", "enabled": True, "ratio": 1},
+    {"name": "/Common/BIGIP-DC1:/Common/vs_retired", "enabled": True, "ratio": 1},
 ]
 source.datasets["pool_members::a::/Common/pool_orphan"] = []
 source.datasets["gtm_wideip_a"].append({
@@ -43,12 +43,12 @@ for key in ["pool_members::a::/Common/pool_retired", "pool_members::a::/Common/p
     source.meta["endpoint_paths"][key] = "simulated"
 source.meta["success_count"] = sum(x == "OK" for x in source.meta["endpoint_results"].values())
 source.meta["warning_count"] = sum(x != "OK" for x in source.meta["endpoint_results"].values())
-source.write(ROOT / "raw_cleanup_simulado")
+source.write(ROOT / "raw_cleanup_simulated")
 
-ltm = ROOT / "ltm_raw_gdl_simulado"
+ltm = ROOT / "ltm_raw_dc1_simulated"
 ltm.mkdir(exist_ok=True)
 (ltm / "_meta.json").write_text(json.dumps({
-    "host": "ltm-gdl.example.test", "collected_at": "2026-11-11T20:05:00+00:00",
+    "host": "ltm-dc1.example.test", "collected_at": "2026-11-11T20:05:00+00:00",
     "aborted": None, "denied": [], "missing_endpoints": []
 }, indent=2), encoding="utf-8")
 (ltm / "auth_partition.json").write_text(json.dumps({

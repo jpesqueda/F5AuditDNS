@@ -1,0 +1,23 @@
+{
+  "collection_id": "simulated-dns-cleanup-2026-v02",
+  "key": "gtm_server",
+  "data": [
+    {
+      "name": "BIGIP-DC1",
+      "partition": "Common",
+      "fullPath": "/Common/BIGIP-DC1",
+      "datacenter": "/Common/DC1",
+      "product": "bigip",
+      "enabled": true,
+      "virtualServerDiscovery": "disabled"
+    },
+    {
+      "name": "BIGIP-DC2",
+      "partition": "Common",
+      "fullPath": "/Common/BIGIP-DC2",
+      "datacenter": "/Common/DC2",
+      "product": "bigip",
+      "enabled": true
+    }
+  ]
+}

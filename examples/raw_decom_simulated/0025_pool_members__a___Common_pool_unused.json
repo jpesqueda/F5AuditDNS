@@ -1,0 +1,12 @@
+{
+  "collection_id": "decom-demo",
+  "key": "pool_members::a::/Common/pool_unused",
+  "data": [
+    {
+      "name": "/Common/BIGIP-DC1:/Common/vs_shop_443",
+      "memberOrder": 0,
+      "ratio": 1,
+      "enabled": true
+    }
+  ]
+}

@@ -17,7 +17,7 @@ from f5auditdns.cli import main, parser
 
 ROOT = Path(__file__).resolve().parent.parent
 TM = ROOT / 'examples' / 'tmsh_backup_SIMULATED'
-RAW = ROOT / 'examples' / 'raw_cleanup_simulado'
+RAW = ROOT / 'examples' / 'raw_cleanup_simulated'
 
 
 def audit():
@@ -41,7 +41,7 @@ def test_pool_rollback_contains_nested_original_configuration():
 
 def test_member_rollback_preserves_original_ratio_order_and_status():
     rb = TmshBackup(TM).restore('pool', 'a', '/Common/pool_app',
-                                member='/Common/GDL-F5:/Common/vs_app')
+                                member='/Common/BIGIP-DC1:/Common/vs_app')
     assert rb.status.startswith('CAPTURED')
     assert 'members add' in rb.command
     assert 'member-order 0' in rb.command
@@ -50,8 +50,8 @@ def test_member_rollback_preserves_original_ratio_order_and_status():
 
 
 def test_gslb_vs_rollback_is_modify_server_not_ltm_virtual():
-    rb = TmshBackup(TM).restore('server', '', '/Common/vs_app', server='/Common/GDL-F5')
-    assert 'tmsh modify gtm server /Common/GDL-F5 virtual-servers add' in rb.command
+    rb = TmshBackup(TM).restore('server', '', '/Common/vs_app', server='/Common/BIGIP-DC1')
+    assert 'tmsh modify gtm server /Common/BIGIP-DC1 virtual-servers add' in rb.command
     assert 'destination /Common/192.0.2.100:443' in rb.command
     assert 'tmsh create ltm' not in rb.command
 
@@ -111,7 +111,7 @@ def test_enrich_preserves_all_original_audit_sheets():
 
 def test_approval_manifest_needs_explicit_ticket_and_status(tmp_path):
     f = tmp_path/'approved.txt'
-    f.write_text('APPROVED|MEMBER|a|/Common/pool_app|/Common/GDL-F5:/Common/vs_app|CHG-12345\n', encoding='utf-8')
+    f.write_text('APPROVED|MEMBER|a|/Common/pool_app|/Common/BIGIP-DC1:/Common/vs_app|CHG-12345\n', encoding='utf-8')
     assert parse_approvals(f)[0].approved
     f.write_text('APPROVED|POOL|a|/Common/pool_app||\n', encoding='utf-8')
     with pytest.raises(ValueError, match='ticket'):
@@ -120,7 +120,7 @@ def test_approval_manifest_needs_explicit_ticket_and_status(tmp_path):
 
 def test_no_automatic_approval_from_freed_ip_match(tmp_path):
     a=audit();enrich_rollback(a,TmshBackup(TM))
-    sel=[Selection('MEMBER','a','/Common/pool_app','/Common/GDL-F5:/Common/vs_app','CHG-1',False)]
+    sel=[Selection('MEMBER','a','/Common/pool_app','/Common/BIGIP-DC1:/Common/vs_app','CHG-1',False)]
     out=write_change_plan(a,tmp_path/'procedure.txt',sel)
     content=Path(out).read_text(encoding='utf-8')
     assert 'APPROVAL PENDING' in content
@@ -130,7 +130,7 @@ def test_no_automatic_approval_from_freed_ip_match(tmp_path):
 
 def test_approved_member_can_produce_reference_not_execute(tmp_path):
     a=audit();enrich_rollback(a,TmshBackup(TM))
-    sel=[Selection('MEMBER','a','/Common/pool_app','/Common/GDL-F5:/Common/vs_app','CHG-1',True)]
+    sel=[Selection('MEMBER','a','/Common/pool_app','/Common/BIGIP-DC1:/Common/vs_app','CHG-1',True)]
     out=write_change_plan(a,tmp_path/'procedure.txt',sel)
     text=Path(out).read_text(encoding='utf-8')
     assert 'REVIEW-READY - NOT EXECUTED' in text
@@ -150,7 +150,7 @@ def test_pool_with_active_members_and_wideip_blocked_even_if_approved(tmp_path):
 
 def test_missing_backup_blocks_approved_action(tmp_path):
     a=audit()
-    sel=[Selection('MEMBER','a','/Common/pool_app','/Common/GDL-F5:/Common/vs_app','CHG-1',True)]
+    sel=[Selection('MEMBER','a','/Common/pool_app','/Common/BIGIP-DC1:/Common/vs_app','CHG-1',True)]
     text=Path(write_change_plan(a,tmp_path/'plan.txt',sel)).read_text(encoding='utf-8')
     assert 'ROLLBACK NOT VERIFIED' in text
     assert 'BLOCKED: resolve all blockers' in text

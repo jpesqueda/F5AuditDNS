@@ -1,0 +1,12 @@
+{
+  "collection_id": "decom-demo",
+  "key": "gtm_datacenter",
+  "data": [
+    {
+      "fullPath": "/Common/DC1"
+    },
+    {
+      "fullPath": "/Common/DC2"
+    }
+  ]
+}

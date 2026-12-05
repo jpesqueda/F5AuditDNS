@@ -1,4 +1,4 @@
-# F5AuditDNS — Project Context (v0.5.4)
+# F5AuditDNS — Project Context (v0.7.0)
 
 - Maintained from the original GitHub v0.4.0 source distribution; no rewrite of the REST client, collector or conservative LTM matcher.
 - Read-only: collection GET, token authentication POST only, offline analysis, non-executable tmsh references.
@@ -9,12 +9,12 @@
 - Accurate rollback requires externally saved original configuration; sanitized REST data cannot guarantee exact restoration.
 - No production data, credentials or trusted publisher tokens in distributed fixtures.
 - Collect against one BIG-IP DNS per run; no DNS-peer or Sync Group comparison.
-- Current development version 0.5.4; v0.5.3 is published on PyPI. v0.5.4 release requires passing CI.
+- Current version 0.7.0 (based on v0.6.0): adds `decom` (model.py, decom.py, decom_excel.py) and the simple filtered diagram (diagram_simple.py). Release only with passing CI.
 
-See `README.md` and `docs/REFERENCE_ENGINE.md` for CLI and safety guidance.
+See `README.md` and `docs/REFERENCE_ENGINE_EN.md` for CLI and safety guidance.
 
 - `search.py` supports object/VS/endpoint lookup and cell-level Excel highlighting from existing RAW; `--file` highlights all lookup terms and uses valid IP/endpoint entries as unapproved FreedIP simulation evidence; `--search-only` disables automatic evidence.
-- Bilingual README for PyPI, English/Spanish user guides, engineering and publication docs, and bilingual CLI help.
+- English-only README, user guides, engineering and publication docs, and CLI help (Spanish duplicates removed in 0.7.0).
 - Search Results is optional and adds no cleanup approval or status changes.
 
 - `diagram.py`, `diagram_html.py`, and `diagram_mock.py` provide the offline topology visualization without new collector REST calls. Snapshot health and dynamic reference evidence remain conservative.

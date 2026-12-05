@@ -183,12 +183,16 @@ def as_excel(audit: Audit, filename: str | Path,
             c.font = Font(color="FFFFFF", bold=True)
             c.alignment = Alignment(vertical="center", wrap_text=True)
         ws.row_dimensions[1].height = 28
+        top = Alignment(vertical="top", wrap_text=True)
+        stripe = PatternFill("solid", fgColor="F1F5F9")
         for index, row in enumerate(rows, 2):
             ws.append([_safe_cell(row.get(k, "")) for k in keys])
+            # ws[index] rescans the whole sheet for max_column: O(n^2) on large devices
+            cells = [ws.cell(row=index, column=c) for c in range(1, len(keys) + 1)]
             if index % 2 == 0:
-                for cell in ws[index]:
-                    cell.fill = PatternFill("solid", fgColor="F1F5F9")
-            for cell in ws[index]:
+                for cell in cells:
+                    cell.fill = stripe
+            for cell in cells:
                 column_title = keys[cell.column - 1]
                 if column_title in ("Health", "LTM Health", "Availability", "Verdict",
                                     "Approval Status", "Rollback Status", "Pool Action",
@@ -205,7 +209,7 @@ def as_excel(audit: Audit, filename: str | Path,
                     # but no original cell values or verdicts are modified.
                     cell.fill = yellow
                     cell.font = Font(color='1F2937', bold=True)
-                cell.alignment = Alignment(vertical="top", wrap_text=True)
+                cell.alignment = top
         for col, k in enumerate(keys, 1):
             max_data = max([len(str(k))] + [len(str(r.get(k, ""))) for r in rows[:250]])
             width = min(52, max(14, max_data + 2))
@@ -238,7 +242,7 @@ def as_excel(audit: Audit, filename: str | Path,
         ws.row_dimensions[1].height = 28
         for index, row in enumerate(search_rows, 2):
             ws.append([_safe_cell(row.get(key)) for key in headers])
-            for cell in ws[index]:
+            for cell in [ws.cell(row=index, column=c) for c in range(1, len(headers) + 1)]:
                 cell.alignment = Alignment(vertical='top', wrap_text=True)
                 if row['Status'] == 'FOUND' and cell.column in (1, 4, 7):
                     cell.fill = yellow

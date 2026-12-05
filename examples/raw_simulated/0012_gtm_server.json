@@ -1,0 +1,22 @@
+{
+  "collection_id": "032fe1d0-f2df-4620-b4d4-0c4fa496a386",
+  "key": "gtm_server",
+  "data": [
+    {
+      "name": "BIGIP-DC1",
+      "partition": "Common",
+      "fullPath": "/Common/BIGIP-DC1",
+      "datacenter": "/Common/DC1",
+      "product": "bigip",
+      "enabled": true
+    },
+    {
+      "name": "BIGIP-DC2",
+      "partition": "Common",
+      "fullPath": "/Common/BIGIP-DC2",
+      "datacenter": "/Common/DC2",
+      "product": "bigip",
+      "enabled": true
+    }
+  ]
+}

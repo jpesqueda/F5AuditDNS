@@ -1,0 +1,54 @@
+{
+  "collection_id": "decom-demo",
+  "key": "gtm_pool_a",
+  "data": [
+    {
+      "fullPath": "/Common/pool_shop",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    },
+    {
+      "fullPath": "/Common/pool_legacy_dc1",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    },
+    {
+      "fullPath": "/Common/pool_legacy_80",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    },
+    {
+      "fullPath": "/Common/pool_live",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    },
+    {
+      "fullPath": "/Common/pool_fallback",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    },
+    {
+      "fullPath": "/Common/pool_reports",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    },
+    {
+      "fullPath": "/Common/pool_reports_old",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    },
+    {
+      "fullPath": "/Common/pool_unused",
+      "loadBalancingMode": "round-robin",
+      "ttl": 30,
+      "monitor": "/Common/gateway_icmp"
+    }
+  ]
+}
