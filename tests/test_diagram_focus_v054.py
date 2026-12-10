@@ -108,7 +108,7 @@ def test_local_js_bundle_syntax(tmp_path):
 
 
 def test_diagram_cli_backward_compatible(tmp_path):
-    assert main(["diagram", "--style", "explorer", "--mock", "-o", str(tmp_path / "out")]) == 0
+    assert main(["diagram", "--format", "both", "--style", "explorer", "--mock", "-o", str(tmp_path / "out")]) == 0
     assert (tmp_path / "out" / "gtm_topology.json").is_file()
     assert (tmp_path / "out" / "f5_dns_topology.html").is_file()
 

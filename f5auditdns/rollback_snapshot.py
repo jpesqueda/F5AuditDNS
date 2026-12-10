@@ -1,8 +1,7 @@
 """Fill the audit workbook's rollback columns from the REST snapshot.
 
-v0.6.0 left every rollback cell as ``ROLLBACK INCOMPLETE``. When no saved TMSH
-backup is supplied (``--tmsh-backup-dir``), this overlay writes ready-to-review
-commands rebuilt from the snapshot:
+v0.6.0 left every rollback cell as ``ROLLBACK INCOMPLETE``. This overlay writes
+ready-to-review commands rebuilt from the REST snapshot:
 
 * Wide IP  -> ``tmsh create gtm wideip ... pools add { ... } rules { ... }``
 * Pool     -> ``tmsh create gtm pool ...`` + one ``members add`` per member

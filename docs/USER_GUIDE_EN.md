@@ -94,7 +94,7 @@ f5auditdns collect -ho 192.0.2.20 -u auditor --insecure -o .\dns_raw_new
 f5auditdns collect -ho dns01.example.test -u auditor --scope core -o .\dns_config_only --no-stats
 ```
 
-Without `-o`, `collect` creates a unique `f5auditDNS_raw_<hostname>_<YYYYMMDD_HHMM>` folder. Operational `/stats` requests are enabled unless `--no-stats` is selected. If an endpoint fails, the failure is recorded, not converted to a zero value. The CLI prints the exact next `analyze` command.
+Without `-o`, `collect` asks for the folder name; the default is `f5auditDNS_raw_<hostname>`, and a non-empty folder is refused. Operational `/stats` requests are enabled unless `--no-stats` is selected. If an endpoint fails, the failure is recorded, not converted to a zero value. The CLI prints the exact next `analyze` command.
 
 ### Analyze previous snapshots offline
 
@@ -219,68 +219,3 @@ Use `f5auditdns diagram --from-raw ".\DNS_RAW" --ltm-raw-dir ".\LTM_RAW" -o ".\G
 ### v0.5.4 Focused topology UI
 
 The diagram opens in **Focused View** (one Wide IP at a time), with 25-item paging in Service Explorer, cross-object search, a bounded/paginated Overview and inspector **Show Dependencies** to follow shared GSLB resources. No extra CLI flags and no new RAW collection are required. All canonical JSON relationships are preserved.
-
-### TMSH-backed rollback (v0.6.0)
-
-1. Capture complete original TMSH read-only: `f5auditdns backup-tmsh -ho dns01.example.test -u auditor -o .\DNS_TMSH_Backup`.
-2. Produce Excel rollback evidence: `f5auditdns analyze --from-raw .\DNS_RAW --tmsh-backup-dir .\DNS_TMSH_Backup -o .\Audit.xlsx`.
-3. For an approved change, prepare an exact-match `Approved_Changes.txt` manifest containing `APPROVED|MEMBER|a|/Common/pool_app|/Common/BIGIP-DC1:/Common/vs_app|CHG-12345`.
-4. Add `--approval-file .\Approved_Changes.txt --procedure-txt .\Cleanup_Procedure.txt` to generate a **non-executable** change procedure.
-
-`CAPTURED - VERIFY TMSH SYNTAX` indicates a captured object definition, not a successful restoration test. Do not rely on the generated commands as exact without verifying syntax, non-default and inherited settings, object ownership, dependencies, sync group and platform version. Pool removal remains blocked when known dependencies or unapproved members exist. Original TMSH files are confidential; never commit or share them.
-
-
-### v0.6.0 — IP-driven compact cleanup procedure (READ ONLY)
-
-Supply a TXT/CSV/XLSX containing one IP per line (optionally `IP:port` or
-`IP%route_domain:port`). IP matches are **evidence, never approval**.
-Generate a reviewable PENDING manifest and a concise phase-based plan:
-
-```powershell
-f5auditdns analyze `
-  --from-raw ".\DNS_RAW" `
-  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
-  --ip-file ".\IPs_To_Delete.txt" `
-  --change-id "CHG-12345" `
-  --candidates-txt ".\Cleanup_Candidates.txt" `
-  --procedure-txt ".\Cleanup_Procedure_DRAFT.txt" `
-  -o ".\Cleanup_Impact.xlsx"
-```
-
-The candidates TXT contains parseable `PENDING|MEMBER|rr|pool|member|ticket`
-and `PENDING|POOL|rr|pool||ticket` lines plus comment-only evidence. Review
-each named target, save a **separate approved copy**, and explicitly change only
-authorized PENDING lines to APPROVED. Rebuild the compact procedure:
-
-```powershell
-f5auditdns analyze `
-  --from-raw ".\DNS_RAW" `
-  --tmsh-backup-dir ".\DNS_TMSH_Backup" `
-  --ip-file ".\IPs_To_Delete.txt" `
-  --approval-file ".\Cleanup_Approvals.txt" `
-  --compact-procedure `
-  --procedure-txt ".\Cleanup_Procedure_APPROVED.txt" `
-  -o ".\Cleanup_Reviewed.xlsx"
-```
-
-The plan groups approved member removals by pool; computes original, removed
-and remaining members; identifies empty pools; blocks unapproved pools, missing
-TMSH rollback, Wide IP/Last Resort references and uncertain dynamic coverage.
-It proposes whole-pool restore for pools removed, member-level restore otherwise,
-and never duplicates the restoration. Unmatched input IPs remain visible.
-All configuration commands carry `NOT RUN`; actual BIG-IP configuration,
-health, GSLB sync and authoritative DNS must be verified independently.
-`--file` may be used instead of `--ip-file` while retaining highlighting.
-
-**Last member protection:** An approved IP match does not permit emptying a pool still referenced by Wide IP/Last Resort, or whose dynamic references are uncertain. The entire group remains blocked until dependencies are separately reviewed and handled.
-
-
-## Windows SSH backup: Netmiko without OpenSSH
-
-`f5auditdns backup-tmsh` defaults to Python **Netmiko**, using a single SSH session to capture GSLB `tmsh list` configuration (READ ONLY). It does not use `ssh.exe` and does not import SecureCRT session data. The password is prompted with hidden input; alternatively use `F5AUDITDNS_SSH_PASSWORD` carefully in a protected process environment.
-
-```powershell
-f5auditdns backup-tmsh -ho dns01.example.test -u auditor --insecure-ssh -o ".\DNS_TMSH_Backup"
-```
-
-**Warning:** `--insecure-ssh` explicitly bypasses server SSH host-key verification, permitting impersonation and exposure of credentials and configuration. Without it, trusted host keys are required (default). `--ssh-port` selects a nonstandard SSH port. The legacy `--ssh-backend openssh` uses system SSH and requires strict host checking. Netmiko uses a generic SSH driver to avoid altering F5 CLI preferences. It auto-detects Bash/TMSH; override with `--ssh-shell bash` or `--ssh-shell tmsh`. Optional `--ssh-backend paramiko|openssh` modes remain supported. Keep confidential captures off GitHub and inspect `_tmsh_manifest.json` for failures or incomplete queries.

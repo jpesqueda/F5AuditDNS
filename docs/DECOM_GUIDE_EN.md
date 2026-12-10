@@ -1,4 +1,4 @@
-# DNS decommission by IP — Guide (v0.7.3)
+# DNS decommission by IP — Guide (v0.7.4)
 
 Use case: servers were already retired on the LTMs and the BIG-IP DNS (GTM) must be
 cleaned up. Remove the pool members that point to those IPs, delete the pools left
@@ -15,8 +15,8 @@ of those IPs from their GTM server.
 
 ```powershell
 f5auditdns collect -ho dns01.example.com -u auditor -o .\DNS_RAW
-f5auditdns decom --from-raw .\DNS_RAW --ips .\IPs_Deco.txt -o .\DECOM_CHG123 --change-id CHG123
-# optional, for the workbook: --ltm-raw-dir .\LTM   --tmsh-backup-dir .\TMSH_BKP
+f5auditdns decom -r .\DNS_RAW -i .\IPs_Deco.txt
+# without -o the files go to .\DECOM_YYYY_MM_DD; use -o .\Change to choose the folder
 ```
 
 The IP file can be TXT, CSV or XLSX. It accepts `IP`, `IP:port` or `IP%RD:port`.

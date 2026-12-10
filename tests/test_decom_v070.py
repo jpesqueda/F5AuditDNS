@@ -192,7 +192,7 @@ def test_decom_cli_writes_excel_mop_and_diagram(tmp_path):
     ips = tmp_path / "ips.txt"
     ips.write_text(f"# retired\n{DEAD}\n{DEAD2}\n203.0.113.7\n", encoding="utf-8")
     out = tmp_path / "out"
-    assert main(["decom", "--from-raw", str(raw), "--ips", str(ips), "-o", str(out), "--change-id", "CHG1"]) == 0
+    assert main(["decom", "--from-raw", str(raw), "--ips", str(ips), "-o", str(out)]) == 0
     assert sorted(x.name for x in out.iterdir()) == [
         "MOP_F5DNS.txt", "dns-test_F5DNS_diagram.html", "dns-test_F5auditdns.xlsx"]
     wb = load_workbook(out / "dns-test_F5auditdns.xlsx")
@@ -228,7 +228,10 @@ def test_analyze_ip_file_paints_ips_yellow(tmp_path):
         assert main(["analyze", "--from-raw", str(raw), "--ip-file", str(ips)]) == 0
     finally:
         os.chdir(cwd)
-    wb = load_workbook(tmp_path / "dns-test_F5auditdns.xlsx")   # default name: <hostname>_F5auditdns.xlsx
+    # default folder ANALYZE_YYYY_MM_DD, file <hostname>_F5auditdns.xlsx
+    found = list(tmp_path.glob("ANALYZE_*/dns-test_F5auditdns.xlsx"))
+    assert len(found) == 1
+    wb = load_workbook(found[0])
     assert "Search Results" in wb.sheetnames
     ws = wb["Pool Members"]
     header = [c.value for c in ws[1]]
@@ -254,11 +257,11 @@ def test_diagram_cli_simple_with_filter_file(tmp_path):
     flt = tmp_path / "filter.txt"
     flt.write_text("half.example.com\n", encoding="utf-8")
     out = tmp_path / "diag"
-    assert main(["diagram", "--from-raw", str(raw), "--filter-file", str(flt), "-o", str(out)]) == 0
+    assert main(["diagram", "--format", "both", "--from-raw", str(raw), "--filter-file", str(flt), "-o", str(out)]) == 0
     page = (out / "f5_dns_topology.html").read_text(encoding="utf-8")
     assert "<b>/Common/half.example.com</b>" in page and "<b>/Common/keep.example.com</b>" not in page
     assert (out / "f5_dns_topology.mmd").is_file() and (out / "f5_dns_topology.json").is_file()
-    assert main(["diagram", "--from-raw", str(raw), "--style", "explorer", "--filter", "x",
+    assert main(["diagram", "--format", "both", "--from-raw", str(raw), "--style", "explorer", "--filter", "x",
                  "-o", str(tmp_path / "e")]) == 1
 
 
@@ -268,7 +271,7 @@ def test_diagram_ips_shows_what_gets_deleted(tmp_path):
     ips = tmp_path / "ips.txt"
     ips.write_text(f"{DEAD}\n", encoding="utf-8")
     out = tmp_path / "impact"
-    assert main(["diagram", "--from-raw", str(raw), "--ips", str(ips), "-o", str(out)]) == 0
+    assert main(["diagram", "--format", "both", "--from-raw", str(raw), "--ips", str(ips), "-o", str(out)]) == 0
     page = (out / "f5_dns_topology.html").read_text(encoding="utf-8")
     assert ">DELETE<" in page and "Pools to delete" in page
     assert "<b>/Common/lr.example.com</b>" not in page    # untouched by 198.51.100.10: no group drawn
@@ -436,7 +439,7 @@ def test_diagram_page_embeds_details_and_exports(tmp_path):
     snapshot().write(raw)
     ips = tmp_path / "ips.txt"
     ips.write_text(f"{DEAD}\n{DEAD2}\n", encoding="utf-8")
-    assert main(["diagram", "--from-raw", str(raw), "--ips", str(ips), "-o", str(tmp_path / "imp")]) == 0
+    assert main(["diagram", "--format", "both", "--from-raw", str(raw), "--ips", str(ips), "-o", str(tmp_path / "imp")]) == 0
     page = (tmp_path / "imp" / "f5_dns_topology.html").read_text(encoding="utf-8")
     data = json.loads(re.search(r'<script type="application/json" id="f5data">(.*?)</script>', page, re.S).group(1))
     assert 'id="btn-mop"' in page and 'id="btn-report"' in page and 'class="sel"' in page
@@ -451,7 +454,7 @@ def test_diagram_page_embeds_details_and_exports(tmp_path):
     assert "[REMOVE] 198.51.100.10:443" in data["groups"][gone]["report"]
     assert 'id="f5plan"' in page and "F5Planner" in page and 'id="btn-marks"' in page
     # plain diagram: details, report and MOP of the objects marked for deletion
-    assert main(["diagram", "--from-raw", str(raw), "-o", str(tmp_path / "plain")]) == 0
+    assert main(["diagram", "--format", "both", "--from-raw", str(raw), "-o", str(tmp_path / "plain")]) == 0
     plain = (tmp_path / "plain" / "f5_dns_topology.html").read_text(encoding="utf-8")
     assert 'id="btn-mop"' in plain and 'id="btn-report"' in plain and '"info":{' in plain
 
@@ -475,7 +478,7 @@ def test_diagram_shows_virtual_servers_and_exports_them(tmp_path):
     snapshot().write(raw)
     ips = tmp_path / "ips.txt"
     ips.write_text(f"{DEAD}\n{DEAD2}\n", encoding="utf-8")
-    assert main(["diagram", "--from-raw", str(raw), "--ips", str(ips), "-o", str(tmp_path / "imp")]) == 0
+    assert main(["diagram", "--format", "both", "--from-raw", str(raw), "--ips", str(ips), "-o", str(tmp_path / "imp")]) == 0
     page = (tmp_path / "imp" / "f5_dns_topology.html").read_text(encoding="utf-8")
     data = json.loads(re.search(r'<script type="application/json" id="f5data">(.*?)</script>', page, re.S).group(1))
     titles = [g["title"] for g in data["groups"]]
@@ -514,7 +517,7 @@ def test_browser_report_and_excel_export(tmp_path):
     ips = tmp_path / "ips.txt"
     ips.write_text(f"{DEAD}\n", encoding="utf-8")
     out = tmp_path / "out"
-    assert main(["decom", "-r", str(raw), "-i", str(ips), "-o", str(out), "-c", "CHG1"]) == 0
+    assert main(["decom", "-r", str(raw), "-i", str(ips), "-o", str(out)]) == 0
     model = build_model(Snapshot.read(raw))
     data = tmp_path / "planner.json"
     data.write_text(json.dumps(planner_data(model, [FreedIPRecord(DEAD, None, None, "IP")], "CHG1")), encoding="utf-8")

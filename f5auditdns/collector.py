@@ -151,11 +151,13 @@ class Snapshot:
 class Collector:
     """Read GSLB configuration and relevant subcollections from a BIG-IP."""
 
-    def __init__(self, client: F5ReadOnlyClient, host: str, scope: str = "all", *, collect_stats: bool = True):
+    def __init__(self, client: F5ReadOnlyClient, host: str, scope: str = "all", *, collect_stats: bool = True,
+                 on_phase=None):
         if scope not in ("core", "all"):
             raise ValueError("scope must be core or all")
         self.client, self.scope = client, scope
         self.collect_stats = collect_stats
+        self._on_phase = on_phase  # optional callback(label) after each phase, used by the progress bar
         self._details_cache: dict[str, dict[str, Any] | None] = {}
         self.snapshot = Snapshot({
             "tool": "f5auditdns", "schema_version": 1, "tool_version": __version__,
@@ -276,6 +278,10 @@ class Collector:
                 base = self._resource_path("/mgmt/tm/gtm/server", server)
                 self._stats(f"stats_server_virtuals::{sid}", base + "/virtual-servers/stats")
 
+    def _phase(self, label: str) -> None:
+        if self._on_phase:
+            self._on_phase(label)
+
     def collect(self) -> Snapshot:
         # If the management connection fails during a long collection, retain
         # successfully collected datasets and explicitly flag the interruption.
@@ -283,6 +289,7 @@ class Collector:
             self._get("sys_version", "/mgmt/tm/sys/version", collection=False, optional=True)
             self._get("gtm_datacenter", CORE_PATHS["gtm_datacenter"])
             servers = self._get("gtm_server", CORE_PATHS["gtm_server"])
+            self._phase("core")
             for record_type in RECORD_TYPES:
                 wkey, pkey = f"gtm_wideip_{record_type}", f"gtm_pool_{record_type}"
                 wideips = self._get(wkey, f"/mgmt/tm/gtm/wideip/{record_type}")
@@ -294,15 +301,19 @@ class Collector:
                         self._subcollection(w, "poolsCname", f"wideip_pools_cname::{record_type}::{wid}")
                 for p in pools or []:
                     self._subcollection(p, "members", f"pool_members::{record_type}::{object_id(p)}")
+                self._phase(f"wideip/pool {record_type}")
             for s in servers or []:
                 self._subcollection(s, "virtualServers", f"server_virtuals::{object_id(s)}")
+            self._phase("virtual servers")
             if self.scope == "all":
                 for key, path in OPTIONAL_PATHS.items():
                     self._get(key, path, optional=True)
                 for mon in MONITOR_TYPES:
                     self._get(f"gtm_monitor_{mon}", f"/mgmt/tm/gtm/monitor/{mon}", optional=True)
+                self._phase("auxiliary")
             if self.collect_stats:
                 self._collect_operational()
+                self._phase("stats")
         except F5ClientError as exc:
             self.snapshot.meta["aborted"] = type(exc).__name__
             self.snapshot.meta["warnings"].append(
@@ -319,6 +330,16 @@ class Collector:
                 + int(bool(self.snapshot.meta.get("aborted")))
             )
         return self.snapshot
+
+
+def collection_phases(scope: str, collect_stats: bool) -> list[str]:
+    """Phase labels reported by Collector, in order; used as the progress bar total."""
+    phases = ["core"] + [f"wideip/pool {rr}" for rr in RECORD_TYPES] + ["virtual servers"]
+    if scope == "all":
+        phases.append("auxiliary")
+    if collect_stats:
+        phases.append("stats")
+    return phases
 
 
 def validate(client: F5ReadOnlyClient) -> list[tuple[str, str, int]]:

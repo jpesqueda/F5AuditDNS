@@ -2,7 +2,7 @@
 
 Read-only audit, decommission planning and diagrams for **F5 BIG-IP DNS (GTM/GSLB)**.
 
-`v0.7.3` · Python 3.9+ · Windows / Linux / macOS
+`v0.7.4` · Python 3.9+ · Windows / Linux / macOS
 
 F5AuditDNS collects the GSLB configuration through iControl REST (GET only) into an
 offline RAW snapshot. Everything after that runs offline, with no connection to the BIG-IP:
@@ -13,7 +13,6 @@ offline RAW snapshot. Everything after that runs offline, with no connection to 
 | `analyze` | Full Excel/CSV audit, with optional LTM cross-check and yellow search highlights |
 | `decom` | **New in 0.7.0.** From the retired IPs: Excel, MOP (with rollback) and impact diagram |
 | `diagram` | Topology diagram. **New in 0.7.0:** simple layered view, filters, Mermaid export |
-| `backup-tmsh` | Read-only `tmsh list` backup over SSH, used for rollback references |
 
 No command changes the BIG-IP. Every `tmsh` change command is written for human review only.
 
@@ -35,7 +34,7 @@ f5auditdns --version
 f5auditdns collect -ho dns01.example.com -u auditor -o .\DNS_RAW
 
 # 2. Decommission the IPs already retired on the LTMs
-f5auditdns decom -r .\DNS_RAW -i .\IPs_Deco.txt -o .\DECOM_CHG123 -c CHG123
+f5auditdns decom -r .\DNS_RAW -i .\IPs_Deco.txt            # writes .\DECOM_YYYY_MM_DD
 
 # 3. Diagram: impact of the retired IPs, or only some Wide IPs / pools / servers / IPs
 f5auditdns diagram -r .\DNS_RAW -i .\IPs_Deco.txt -o .\Impact
@@ -51,13 +50,12 @@ Common short options:
 
 | Option | Meaning | Modes |
 |--------|---------|-------|
-| `-ho`, `--host` | BIG-IP DNS host name or IP | validate, collect, backup-tmsh |
-| `-u`, `--user` | User name (read-only role is enough) | validate, collect, backup-tmsh |
+| `-ho`, `--host` | BIG-IP DNS host name or IP | validate, collect |
+| `-u`, `--user` | User name (read-only role is enough) | validate, collect |
 | `-p`, `--password` | Password (omit it to be prompted) | validate, collect |
-| `-o`, `--output` | Output folder or file | collect, analyze, decom, diagram, backup-tmsh |
+| `-o`, `--output` | Output folder or file | collect, analyze, decom, diagram |
 | `-r`, `--raw` | RAW snapshot folder from `collect` | analyze, decom, diagram |
 | `-i`, `--ips` | File with the retired IPs (TXT/CSV/XLSX) | analyze, decom, diagram |
-| `-c`, `--change-id` | Change number used in the MOP and file names | analyze, decom |
 | `-f`, `--filter` | Wide IP, pool, server or IP to draw (repeatable) | diagram |
 
 ## Try it without a BIG-IP
@@ -67,7 +65,7 @@ The repository ships a simulated snapshot (fictitious names, RFC 5737 IPs) that 
 ```powershell
 git clone https://github.com/jpesqueda/F5AuditDNS.git && cd F5AuditDNS
 py -m pip install .
-f5auditdns decom --from-raw examples/raw_decom_simulated --ips examples/retired_ips_SIMULATED.txt -o DECOM_demo --change-id CHG-0001
+f5auditdns decom --from-raw examples/raw_decom_simulated --ips examples/retired_ips_SIMULATED.txt -o DECOM_demo-0001
 ```
 
 Open `DECOM_demo/dns01.example.com_F5DNS_diagram.html`, then read `MOP_F5DNS.txt` and the Excel.
@@ -93,7 +91,6 @@ Outputs (exactly three files):
 | `<hostname>_F5DNS_diagram.html` | What is deleted, what loses a pool, and what stays, built from the IP list alone |
 
 Rollback commands are rebuilt from the REST snapshot (order, ratio, state, LB mode, monitor, TTL, rules…).
-Add `--tmsh-backup-dir` (from `backup-tmsh`) to use exact `tmsh list` text instead.
 `analyze` also fills the rollback columns and now defaults to `<hostname>_F5auditdns.xlsx`.
 See the [decommission guide](docs/DECOM_GUIDE_EN.md).
 

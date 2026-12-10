@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .analyzer import Audit, analyze, names_of, normalize_path, resolve_member
+from .analyzer import Audit, analyze, names_of, resolve_member
 from .cleanup import safe_object
 from .collector import RECORD_TYPES, Snapshot, _for_disk, object_id
 

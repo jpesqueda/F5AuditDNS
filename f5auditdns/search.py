@@ -6,7 +6,6 @@ avoids command/notes text, and compares IPs using address-aware boundaries.
 """
 from __future__ import annotations
 
-import ipaddress
 import re
 from dataclasses import dataclass
 from pathlib import Path

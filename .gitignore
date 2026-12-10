@@ -31,23 +31,8 @@ FreedIP_*.txt
 *.tar.gz
 *.whl
 
-# Restricted change evidence; NEVER commit production backups, approvals or procedures
-DNS_TMSH_Backup*/
-*_TMSH_Backup*/
-Secure_TMSH_Backup*/
-Cleanup_Procedure*.txt
-Approved_Changes*.txt
-*tmsh_backup*/
-*TMSH_Backup*/
-gtm_*.txt
-!examples/tmsh_backup_SIMULATED/gtm_*.txt
-
-# Never commit live IP decommission/approval lists or compact change output
+# Never commit live IP decommission lists
 IPs_To_Delete*.txt
-Cleanup_Candidates*.txt
-Cleanup_Approvals*.txt
-Cleanup_Procedure*.txt
-Cleanup_Reviewed*.xlsx
 
 # v0.7 decommission and diagram outputs (contain real object names and IPs)
 DNS_Decom/

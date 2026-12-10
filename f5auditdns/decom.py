@@ -468,10 +468,6 @@ def cmd_reattach(wa: WideIPAction) -> list[str]:
 VS_ATTRS = ("translationAddress", "translationPort", "monitor", "description")
 
 
-def cmd_remove_virtuals(server: str, names: list[str]) -> str:
-    return f"tmsh modify gtm server {server} virtual-servers delete {{ {' '.join(names)} }}"
-
-
 def cmd_add_virtual(v: VirtualServer) -> str:
     opts = [f"destination {v.destination}"]
     for key in VS_ATTRS:

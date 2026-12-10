@@ -5,7 +5,6 @@ algorithm distinguishes missing evidence from truly empty relationships.
 """
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
