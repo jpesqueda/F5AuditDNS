@@ -1,4 +1,4 @@
-# DNS decommission by IP — Guide (v0.7.4)
+# DNS decommission by IP — Guide (v0.7.5)
 
 Use case: servers were already retired on the LTMs and the BIG-IP DNS (GTM) must be
 cleaned up. Remove the pool members that point to those IPs, delete the pools left

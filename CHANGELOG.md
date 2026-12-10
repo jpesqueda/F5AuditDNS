@@ -1,3 +1,10 @@
+## [0.7.5] — 2026-12-10
+
+- Running `f5auditdns` with no arguments in a terminal shows a menu: validate, collect, analyze, decom, diagram, q.
+- Missing required options are asked for, one prompt per option, with the labels aligned. Values given on the command line are not asked again.
+- Enter on the last prompt runs the command at once. Output folders are optional and use the dated defaults.
+- Outside a terminal, running with no arguments still prints the usage error.
+
 ## [0.7.4] — 2026-12-10
 
 - Diagram: double-click an object to mark it for deletion; double-click again to unmark it. Objects that come from the IP list stay blocked and open their details panel instead.
