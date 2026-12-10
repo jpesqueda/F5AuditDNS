@@ -194,7 +194,7 @@ Health states come from the snapshot, not real time.
 """
     p = argparse.ArgumentParser(
         prog="f5auditdns",
-        description="Read-only F5 BIG-IP DNS / GSLB audit, decommission planning and diagrams.",
+        description="Read-only F5 BIG-IP DNS / GSLB audit, decommission planning and diagrams.\nRun with no arguments for interactive mode.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=examples,
     )
@@ -454,6 +454,15 @@ def main(argv: list[str] | None = None) -> int:
     # f5auditdns --diagram --raw DIR  ==  f5auditdns diagram --from-raw DIR
     if argv and argv[0] == "--diagram":
         argv[0] = "diagram"
+    from . import interactive
+    if interactive.is_interactive():
+        if not argv:
+            command = interactive.choose_command()
+            if command is None:
+                return 0
+            argv = [command]
+        if argv[0] in interactive.dict_commands():
+            argv = interactive.complete(argv[0], argv)
     p = parser()
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
