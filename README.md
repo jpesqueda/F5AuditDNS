@@ -2,7 +2,7 @@
 
 Read-only audit, decommission planning and diagrams for **F5 BIG-IP DNS (GTM/GSLB)**.
 
-`v0.7.6` · Python 3.9+ · Windows / Linux / macOS
+`v0.7.7` · Python 3.9+ · Windows / Linux / macOS
 
 F5AuditDNS collects the GSLB configuration through iControl REST (GET only) into an
 offline RAW snapshot. Everything after that runs offline, with no connection to the BIG-IP:
@@ -26,6 +26,14 @@ No command changes the BIG-IP. Every `tmsh` change command is written for human 
 py -m pip install f5auditdns          # or, from a clone:  py -m pip install .
 f5auditdns --version
 ```
+
+## Interactive mode
+
+Run `f5auditdns` in a terminal to open the Rich menu. Select a number for validate,
+collect, analyze, decom or diagram. Collect always uses full scope in the menu
+and remembers the RAW folder for subsequent operations. TLS verification defaults
+to enabled. Enter or 0 returns to the main menu; Q exits. No screen clearing,
+Textual or full-screen UI is used. Direct commands remain suitable for automation.
 
 ## Quick start
 

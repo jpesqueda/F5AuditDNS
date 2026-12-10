@@ -460,10 +460,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = [t for t in argv if t != "--insecure"]
     if interactive.is_interactive():
         if not argv:
-            command = interactive.choose_command()
-            if command is None:
-                return 0
-            argv = [command]
+            from .session import run_session
+            return run_session(insecure=insecure)
         if argv[0] in interactive.COMMAND_NAMES:
             argv = interactive.complete(argv[0], argv)
     if insecure and argv and argv[0] in interactive.COMMAND_NAMES:

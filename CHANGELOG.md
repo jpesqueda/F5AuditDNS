@@ -1,3 +1,11 @@
+## [0.7.7] — 2026-12-10
+
+- Rich terminal menu (no Textual): online/offline sections, compact command panels and progress.
+- Running without arguments starts a persistent session: Q exits; Enter or 0 returns to the menu. Recoverable errors and Ctrl+C during an operation return to the menu; EOF closes a disconnected terminal.
+- Collect always uses all scope in the menu, asks for TLS and then the output folder, and remembers the RAW folder for subsequent offline operations. No collection summary.
+- Validate shows the endpoint table and result; analyze and decom show one progress bar and generated files; diagram retains its inventory summary.
+- Next actions open generated local files/folders or continue using the collected snapshot. Direct CLI arguments and report/MOP contents are unchanged.
+
 ## [0.7.6] — 2026-12-10
 
 - `--insecure` works before the command too (`f5auditdns --insecure`) and is passed on to validate and collect.

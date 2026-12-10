@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "f5auditdns"
-version = "0.7.6"
+version = "0.7.7"
 description = "Read-only audit, IP-driven decommission planning and diagrams for F5 BIG-IP DNS (GTM/GSLB)"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -17,7 +17,7 @@ classifiers = [
     "Topic :: System :: Networking",
     "Environment :: Console",
 ]
-dependencies = ["requests>=2.25", "openpyxl>=3.0"]
+dependencies = ["requests>=2.25", "openpyxl>=3.0", "rich>=13.0"]
 
 [project.urls]
 Homepage = "https://github.com/jpesqueda/F5AuditDNS"
