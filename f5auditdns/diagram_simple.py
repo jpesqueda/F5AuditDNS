@@ -232,7 +232,8 @@ svg{display:block} .node text{font-size:12px;fill:#0f172a} .badge{font-size:10px
 .card.mod{border-left:5px solid #d97706} .card.keep{border-left:5px solid #15803d} .card.info{border-left:5px solid #64748b}
 .card details{margin-top:4px;font-size:12px;color:#334155} .card summary{cursor:pointer;color:#2563eb}
 .card li{word-break:break-all}
-.node{cursor:pointer} .node:hover rect{stroke-width:2} .node.active rect{stroke:#7c3aed!important;stroke-width:3}
+.sumwrap>summary{margin:12px 20px 0;cursor:pointer;font-weight:700;color:#19344d;font-size:13px}
+.node{cursor:pointer;user-select:none} .node:hover rect{stroke-width:2} .node.active rect{stroke:#7c3aed!important;stroke-width:3}
 .ghead{display:flex;gap:10px;align-items:center;padding:6px 12px;border-bottom:1px solid #f1f5f9;font-size:12px}
 .ghead label{display:flex;gap:6px;align-items:center;cursor:pointer;color:#19344d}
 .ghead .tag{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;background:#e2e8f0}
@@ -263,7 +264,7 @@ body.panel-open main{margin-right:430px}
 <span id="count"></span>
 <span id="selcount"></span><button onclick="selectVisible(true)">Select visible</button><button onclick="clearAll()" title="Untick every Wide IP and empty the delete list">Clear all</button>
 __FINDTOGGLE__<button id="btn-marks" onclick="showMarks()">Delete list (0)</button>
-<button id="btn-mop" class="primary" onclick="exportMop()">Export MOP (.txt)</button><button id="btn-report" class="primary" onclick="exportReport()">Export report (.txt)</button>
+<button id="btn-mop" class="primary" onclick="exportMop()">Export MOP (.txt)</button><button id="btn-report" class="primary" onclick="exportReport()">Export report (.txt)</button><button id="btn-diagram" class="primary" onclick="exportDiagram()" title="Save a copy of this diagram with only the selected Wide IPs and their marked objects">Export diagram (.html)</button>
 <button id="btn-xlsx" class="primary" onclick="exportExcel()" title="Pick the decom workbook (&lt;hostname&gt;_F5auditdns.xlsx) to write a copy with only the selection">Export Excel (.xlsx)</button>
 <input type="file" id="xlsx-file" accept=".xlsx" style="display:none">
 <div class="legend">
@@ -492,7 +493,8 @@ def decom_summary_html(plan) -> str:
     review += [f"{w.wideip.path}: {'; '.join(w.reasons)}" for w in plan.wideips_with(REVIEW)]
     if review:
         cards.append(card("mod", "Manual review", review))
-    return '<div class="summary">' + "".join(cards) + "</div>"
+    return ('<details class="sumwrap" open><summary>Summary</summary><div class="summary">'
+            + "".join(cards) + "</div></details>")
 
 
 FINDINGS = {"wip_no_pools": "WIDE IP WITHOUT POOLS", "empty_pool": "EMPTY POOL", "unused_pool": "POOL WITHOUT WIDE IP",

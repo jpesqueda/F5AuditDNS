@@ -1,3 +1,0 @@
-gtm datacenter /Common/DC1 {
-    enabled
-}

@@ -176,13 +176,13 @@ def test_collect_default_folder_uses_actual_device_hostname(tmp_path, monkeypatc
     monkeypatch.setattr(cli, "make_client", lambda args: client)
     code = cli.main(["collect", "-ho", "192.0.2.20", "-u", "auditor", "--insecure"])
     assert code == 0
-    folders = list(tmp_path.glob("f5auditDNS_raw_dns01.example.com.example_*"))
-    assert len(folders) == 1
+    folders = [tmp_path / "f5auditDNS_raw_dns01.example.com.example"]   # default name, no timestamp
+    assert folders[0].is_dir()
     assert (folders[0] / "_meta.json").exists()
     saved = Snapshot.read(folders[0])
     assert saved.meta["device_hostname"] == "dns01.example.com.example"
     output = capsys.readouterr().out
-    assert "Next step: analyze this snapshot" in output
+    assert "Next steps (run in the SAME directory)" in output
     assert "f5auditdns analyze --from-raw" in output
     assert folders[0].name in output
     assert "DNS_Audit.xlsx" in output
@@ -203,7 +203,7 @@ def test_collect_falls_back_to_management_name_when_hostname_forbidden(tmp_path,
     monkeypatch.setattr(cli, "make_client", lambda args: NoHostname())
     code = cli.main(["collect", "-ho", "f5auditdns.com", "-u", "auditor"])
     assert code == 0
-    assert len(list(tmp_path.glob("f5auditDNS_raw_f5auditdns.com_*"))) == 1
+    assert (tmp_path / "f5auditDNS_raw_f5auditdns.com").is_dir()
     assert "using -ho value" in capsys.readouterr().out
 
 
@@ -217,19 +217,30 @@ def test_collect_explicit_folder_does_not_query_hostname(tmp_path, monkeypatch, 
     assert code == 0
     assert not any(path == "/mgmt/tm/sys/global-settings" for _, path in fake.calls)
     assert (tmp_path / "raw_dns" / "_meta.json").exists()
-    assert "Next step:" in capsys.readouterr().out
+    assert "Next steps" in capsys.readouterr().out
 
 
-def test_default_dir_is_collision_resistant_and_path_safe(tmp_path, monkeypatch):
-    from datetime import datetime
-    from f5auditdns.cli import auto_snapshot_directory
+def test_default_snapshot_name_has_no_timestamp_and_is_path_safe():
+    from f5auditdns.cli import default_snapshot_name
+    assert default_snapshot_name("dns01.example.com") == "f5auditDNS_raw_dns01.example.com"
+    assert default_snapshot_name("dns/server:01\\bad") == "f5auditDNS_raw_dns_server_01_bad"
+
+
+def test_collect_refuses_non_empty_default_folder(tmp_path, monkeypatch, capsys):
+    from f5auditdns import cli
     monkeypatch.chdir(tmp_path)
-    instant = datetime(2026, 11, 11, 16, 53, 0)
-    first = auto_snapshot_directory("dns/server:01\\bad", instant)
-    assert first.name == "f5auditDNS_raw_dns_server_01_bad_20261111_1653"
-    first.mkdir()
-    second = auto_snapshot_directory("dns/server:01\\bad", instant)
-    assert second.name == first.name + "_02"
+    (tmp_path / "f5auditDNS_raw_dns01.example.com.example").mkdir()
+    (tmp_path / "f5auditDNS_raw_dns01.example.com.example" / "old.json").write_text("{}", encoding="utf-8")
+
+    class HostREST(FakeREST):
+        def get(self, path, params=None):
+            if path == "/mgmt/tm/sys/global-settings":
+                return {"hostname": "dns01.example.com.example"}
+            return super().get(path, params)
+
+    monkeypatch.setattr(cli, "make_client", lambda args: HostREST())
+    assert cli.main(["collect", "-ho", "192.0.2.20", "-u", "auditor"]) == 2
+    assert "is not an empty folder" in capsys.readouterr().err
 
 
 def test_help_includes_hostname_and_insecure_examples(capsys):
@@ -243,15 +254,3 @@ def test_help_includes_hostname_and_insecure_examples(capsys):
         assert "dns01.example.com" in output
         assert "--insecure" in output
         assert "\\DNS_RAW" in output or command == ["validate"]
-
-
-def test_default_dir_same_minute_collision_uses_sequence(tmp_path, monkeypatch):
-    from datetime import datetime
-    from f5auditdns.cli import auto_snapshot_directory
-    monkeypatch.chdir(tmp_path)
-    first = auto_snapshot_directory("dns01.example.com", datetime(2026, 11, 11, 16, 53, 5))
-    assert first.name == "f5auditDNS_raw_dns01.example.com_20261111_1653"
-    first.mkdir()
-    second = auto_snapshot_directory("dns01.example.com", datetime(2026, 11, 11, 16, 53, 59))
-    assert second.name == first.name + "_02"
-

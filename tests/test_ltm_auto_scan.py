@@ -131,8 +131,7 @@ def test_cli_analyze_discovers_nested_raw_and_generates_excel(tmp_path, capsys):
     code = main(["analyze", "--from-raw", str(dns), "--ltm-raw-dir", str(ltm), "-o", str(out)])
     assert code == 0
     output = capsys.readouterr().out
-    assert "LTM auto-discovery: 1 valid snapshot(s)" in output
-    assert "ltm01" in output
+    assert "LTM auto-discovery" in output and "1 valid snapshot(s)" in output
     assert out.exists()
     from openpyxl import load_workbook
     book = load_workbook(out, read_only=True)

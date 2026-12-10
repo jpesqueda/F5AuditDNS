@@ -1,3 +1,22 @@
+## [0.7.4] — 2026-12-10
+
+- Diagram: double-click an object to mark it for deletion; double-click again to unmark it. Objects that come from the IP list stay blocked and open their details panel instead.
+- Diagram: the details panel waits briefly after a click, so a double-click does not open it and shift the layout.
+- Diagram: the summary cards at the top are collapsible (click "Summary").
+- Diagram: new "Export diagram (.html)" button writes a copy with only the selected Wide IP groups and the marks inside them. The copy does not write to the browser's stored marks.
+- Diagram: the default output is HTML only (`--format html`); the console summary is shorter.
+- Console: progress bar for `collect` and `decom`, aligned summary rows, and colored next-step commands and results. `NO_COLOR` is respected and colors appear only on a terminal.
+- Removed unused code and imports; `console.py` is the single place for console output helpers.
+
+- Removed `backup-tmsh` (SSH capture with Netmiko, Paramiko and OpenSSH) and every TMSH backup reference:
+  `--tmsh-backup-dir`, the TMSH reader, the TMSH rollback engine and their tests and examples.
+- Removed the v0.6.0 approval and procedure options: `--approval-file`, `--procedure-txt`, `--candidates-txt`,
+  `--compact-procedure`, and the IP-based compact cleanup plan. `decom` and its MOP cover the same case.
+- `decom` takes only `-r`, `-i` and `-o`. `-c/--change-id` and `--ltm-raw-dir` are removed from `decom`;
+  `analyze` no longer takes `-c`. The MOP shows `Change: -` when no change number is given.
+- `decom` default output folder is `DECOM_YYYY_MM_DD` (for example `DECOM_2026_12_10`); `-o` overrides it.
+- Rollback commands always come from the REST snapshot.
+
 ## Unreleased — v0.6.1 Windows TMSH SSH support (Netmiko default)
 
 - `backup-tmsh` now defaults to Netmiko, with a generic SSH session that does not alter TMOS CLI preferences; compatible with Windows without `ssh.exe`. Password prompt is hidden; optional `F5AUDITDNS_SSH_PASSWORD` environment variable.

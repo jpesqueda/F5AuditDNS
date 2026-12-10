@@ -24,9 +24,15 @@ if (typeof document !== "undefined") {
 
     /* ---- objects marked for deletion (kept per device/snapshot in this browser) */
     var STORE = "f5auditdns-marks|" + DATA.device + "|" + DATA.snapshot;
+    // an exported copy (window.F5_EXPORT_MARKS) starts with its own marks and never writes to storage
     var marks = [];
-    try { marks = JSON.parse(localStorage.getItem(STORE) || "[]").filter(function (id) { return known[id]; }); } catch (e) { marks = []; }
-    function save() { try { localStorage.setItem(STORE, JSON.stringify(marks)); } catch (e) { /* storage not available */ } }
+    if (window.F5_EXPORT_MARKS) { marks = window.F5_EXPORT_MARKS.slice(); } else {
+      try { marks = JSON.parse(localStorage.getItem(STORE) || "[]").filter(function (id) { return known[id]; }); } catch (e) { marks = []; }
+    }
+    function save() {
+      if (window.F5_EXPORT_MARKS) { return; }
+      try { localStorage.setItem(STORE, JSON.stringify(marks)); } catch (e) { /* storage not available */ }
+    }
     function isMarked(id) { return marks.indexOf(id) >= 0; }
     function label(id) {
       var parts = id.split("|"), kind = parts[0];
@@ -237,6 +243,35 @@ if (typeof document !== "undefined") {
       download((DATA.device || "F5DNS") + "_selection-report_" + stamp() + ".txt", text);
     };
 
+    /* Export diagram: a copy of this page with only the selected Wide IPs and the marks inside them */
+    window.exportDiagram = function () {
+      var on = {}; selected().forEach(function (g) { on[g] = true; });
+      if (!selected().length) { alert("Select at least one Wide IP group first."); return; }
+      var doc = document.documentElement.cloneNode(true);
+      var kept = [];
+      doc.querySelectorAll(".group").forEach(function (el) {
+        var box = el.querySelector("input.sel[data-g]");
+        if (!box || !on[+box.dataset.g]) { el.parentNode.removeChild(el); return; }
+        box.setAttribute("checked", "");
+        kept.push(el);
+      });
+      // keep only the marks whose object is drawn in a kept group
+      var inKept = {};
+      kept.forEach(function (el) { el.querySelectorAll("[data-id]").forEach(function (n) { inKept[n.dataset.id] = true; }); });
+      var exportMarks = marks.filter(function (id) { return inKept[id]; });
+      var init = document.createElement("script");
+      init.textContent = "window.F5_EXPORT_MARKS = " + JSON.stringify(exportMarks).split("<").join("\\u003c") + ";";
+      doc.querySelector("head").insertBefore(init, doc.querySelector("head").firstChild);
+      var title = doc.querySelector("title");
+      if (title) { title.textContent = (title.textContent || "") + " (selection)"; }
+      var text = "<!DOCTYPE html>\n" + doc.outerHTML;
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/html;charset=utf-8" }));
+      a.download = (DATA.device || "F5DNS") + "_F5DNS_diagram_selection_" + stamp() + ".html";
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    };
+
     /* Export Excel: the user picks the decom workbook; a copy with only the selection is written. */
     var picker = document.getElementById("xlsx-file");
     window.exportExcel = function () {
@@ -342,7 +377,7 @@ if (typeof document !== "undefined") {
         "<p>" + '<button type="button" id="mark-empty">Mark all empty pools (' + empties.length + ")</button> " +
         (marks.length ? '<button type="button" id="mark-clear">Clear the list</button>' : "") + "</p>" +
         (list ? '<ul class="marks" style="list-style:none;padding:0">' + list + "</ul>"
-              : '<p style="color:#64748b">Click a box in the diagram and use "Mark for deletion", or the buttons in the group headers. ' +
+              : '<p style="color:#64748b">Double-click a box in the diagram to mark it for deletion (double-click again to unmark), or use the buttons in the group headers. ' +
                 'Turn on "Cleanup findings" to see empty pools, Wide IPs without pools and unused objects.</p>') +
         '<div class="preview"><b>Export MOP preview</b> (selected Wide IPs + this list)<br>' +
         "Pool members removed: " + pl.members.length + "<br>Wide IPs deleted: " + count(pl.wideips, "DELETE") +
@@ -360,7 +395,21 @@ if (typeof document !== "undefined") {
       if (t) { window.toggleMark(t.dataset.toggle); }
     });
     document.querySelectorAll(".node[data-id]").forEach(function (node) {
-      node.addEventListener("click", function () { showNode(node.dataset.id); });
+      // the details panel waits briefly, so a double click does not open it and shift the diagram
+      var clickTimer = null;
+      node.addEventListener("click", function () {
+        clearTimeout(clickTimer);
+        clickTimer = setTimeout(function () { showNode(node.dataset.id); }, 250);
+      });
+      // double click marks the object for deletion, or unmarks it when it is already marked
+      node.addEventListener("dblclick", function (e) {
+        e.preventDefault();
+        clearTimeout(clickTimer);
+        var id = node.dataset.id;
+        if (!known[id]) { return; }
+        if (!isMarked(id) && blockedWhy(id)) { showNode(id); return; }
+        window.toggleMark(id);
+      });
     });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") { window.closePanel(); } });
     refresh();
