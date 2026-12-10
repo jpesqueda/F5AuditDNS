@@ -1,4 +1,4 @@
-## Unreleased — interactive mode
+## [0.7.5] — 2026-12-10
 
 - Running `f5auditdns` with no arguments in a terminal shows a menu: validate, collect, analyze, decom, diagram, q.
 - Missing required options are asked for, one prompt per option, with the labels aligned. Values given on the command line are not asked again.
