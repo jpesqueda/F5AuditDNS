@@ -8,11 +8,15 @@ name: Publish F5AuditDNS to PyPI
 #    release (notes taken from CHANGELOG.md) on that exact commit, then publishes to PyPI.
 #
 # 2. Manual: publish a GitHub release whose tag matches pyproject.toml (vX.Y.Z).
+# 3. Explicit main push changing pyproject.toml with [publish-pypi] in its head commit message.
 #
 # Publishing stays in this file because PyPI Trusted Publishing is bound to
 # release.yml and the "pypi" environment.
 
 on:
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
   release:
     types: [published]
   workflow_dispatch:
@@ -31,6 +35,8 @@ concurrency:
 
 jobs:
   build:
+    # Push publishing is explicit, not triggered by ordinary dependency changes.
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[publish-pypi]')
     name: Test and build distribution
     runs-on: ubuntu-latest
     outputs:
@@ -60,7 +66,7 @@ jobs:
           fi
           echo "Verified $EXPECTED"
       - name: Check the tag does not exist yet
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         env:
           TAG: v${{ steps.version.outputs.version }}
         run: |
@@ -85,7 +91,7 @@ jobs:
 
   github-release:
     name: Create tag and GitHub release
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -130,7 +136,7 @@ jobs:
     if: >-
       ${{ always() && needs.build.result == 'success' &&
           (github.event_name == 'release' && !github.event.release.prerelease ||
-           github.event_name == 'workflow_dispatch' && needs.github-release.result == 'success' && !inputs.prerelease) }}
+           (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && needs.github-release.result == 'success' && !inputs.prerelease) }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
