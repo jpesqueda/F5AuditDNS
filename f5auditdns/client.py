@@ -77,6 +77,9 @@ class F5ReadOnlyClient:
         self._auth_mode = "token"  # or "basic" after 404 fallback
         self._session = requests.Session()
         self._session.verify = verify_tls
+        # requests replaces verify=None with REQUESTS_CA_BUNDLE/CURL_CA_BUNDLE when those are set,
+        # which would ignore the session setting; every call therefore passes verify explicitly
+        self._verify_tls = verify_tls
 
     # ------------------------------------------------------------------
     # Authentication
@@ -95,7 +98,7 @@ class F5ReadOnlyClient:
             "loginProviderName": self._login_provider,
         }
         try:
-            response = self._session.post(url, json=body, timeout=self._timeout)
+            response = self._session.post(url, json=body, timeout=self._timeout, verify=self._verify_tls)
         except requests.exceptions.SSLError as exc:
             raise F5ClientError(
                 "TLS certificate verification failed. If the management "
@@ -157,7 +160,7 @@ class F5ReadOnlyClient:
             if self._delay:
                 time.sleep(self._delay)
             try:
-                response = self._session.get(url, params=params, timeout=self._timeout)
+                response = self._session.get(url, params=params, timeout=self._timeout, verify=self._verify_tls)
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
                 if attempt < MAX_RETRIES:
                     wait = BACKOFF_BASE_SECONDS * (2**attempt)
