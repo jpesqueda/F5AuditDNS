@@ -454,15 +454,20 @@ def main(argv: list[str] | None = None) -> int:
     # f5auditdns --diagram --raw DIR  ==  f5auditdns diagram --from-raw DIR
     if argv and argv[0] == "--diagram":
         argv[0] = "diagram"
+    # --insecure is accepted before the command too (f5auditdns --insecure); it is passed on to the command
     from . import interactive
+    insecure = "--insecure" in argv
+    argv = [t for t in argv if t != "--insecure"]
     if interactive.is_interactive():
         if not argv:
             command = interactive.choose_command()
             if command is None:
                 return 0
             argv = [command]
-        if argv[0] in interactive.dict_commands():
+        if argv[0] in interactive.COMMAND_NAMES:
             argv = interactive.complete(argv[0], argv)
+    if insecure and argv and argv[0] in interactive.COMMAND_NAMES:
+        argv.append("--insecure")
     p = parser()
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,

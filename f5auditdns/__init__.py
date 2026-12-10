@@ -1,2 +1,2 @@
 """F5AuditDNS: read-only BIG-IP DNS / GSLB configuration auditor."""
-__version__ = "0.7.5"
+__version__ = "0.7.6"

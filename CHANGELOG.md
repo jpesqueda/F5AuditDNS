@@ -1,3 +1,10 @@
+## [0.7.6] — 2026-12-10
+
+- `--insecure` works before the command too (`f5auditdns --insecure`) and is passed on to validate and collect.
+- Fixed: `--insecure` was ignored when `REQUESTS_CA_BUNDLE` or `CURL_CA_BUNDLE` is set. Every REST call now passes its TLS setting explicitly.
+- Interactive `collect` and `validate` ask in this order: hostname, user, password, then mode (`collect` only: core or all).
+- Interactive prompts are no longer padded or aligned.
+
 ## [0.7.5] — 2026-12-10
 
 - Running `f5auditdns` with no arguments in a terminal shows a menu: validate, collect, analyze, decom, diagram, q.

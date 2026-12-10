@@ -5,7 +5,9 @@ Enter on the last prompt runs the command at once.
 """
 from __future__ import annotations
 
+import getpass
 import sys
+from typing import NamedTuple
 
 from . import __version__
 from .console import _is_tty
@@ -17,26 +19,39 @@ COMMANDS = [
     ("decom", "Decommission retired IPs: Excel + MOP + diagram"),
     ("diagram", "Topology or decommission-impact diagram (HTML)"),
 ]
+COMMAND_NAMES = {name for name, _ in COMMANDS}
 
-# command -> [(option aliases, prompt label, required)]; the first alias is the one passed on.
-# Output folders are not asked when left empty: the command then uses its dated default.
-HOST = (("-ho", "--host"), "BIG-IP management IP or FQDN", True)
-USER = (("-u", "--user"), "BIG-IP username", True)
-RAW = (("-r", "--raw", "--from-raw"), "DNS RAW folder from collect", True)
+
+class Field(NamedTuple):
+    aliases: tuple[str, ...]      # the first alias is the one passed on
+    label: str
+    required: bool = True
+    kind: str = "text"            # text | password | choice
+    default: str = ""             # used by choice fields when Enter is pressed
+    choices: tuple[str, ...] = ()
+
+
+HOST = Field(("-ho", "--host"), "hostname")
+USER = Field(("-u", "--user"), "user")
+PASSWORD = Field(("-p", "--password"), "password", kind="password")
+RAW = Field(("-r", "--raw", "--from-raw"), "DNS RAW folder from collect")
+MODE = Field(("--scope",), "mode (core = GSLB only, all = with auxiliaries; Enter = all)",
+             required=False, kind="choice", default="all", choices=("core", "all"))
+
+# Order matters: the prompts appear in this order.
 FIELDS = {
-    "validate": [HOST, USER],
-    "collect": [HOST, USER],   # collect asks for its output folder itself
-    "analyze": [RAW, (("-i", "--ip-file", "--ips", "--cleanup-ips"), "IP file (optional)", False),
-                (("-o", "--output", "--out"), "Output file or folder (Enter = ANALYZE_<date>)", False)],
-    "decom": [RAW, (("-i", "--ips", "--ip-file"), "Retired IPs file", True),
-              (("-o", "--output", "--out"), "Output folder (Enter = DECOM_<date>)", False)],
-    "diagram": [RAW, (("-i", "--ips"), "Retired IPs file (optional)", False),
-                (("-o", "--output", "--out"), "Output folder (Enter = GSLB_Topology)", False)],
+    "validate": [HOST, USER, PASSWORD],
+    "collect": [HOST, USER, PASSWORD, MODE],   # collect asks for its output folder itself
+    "analyze": [RAW,
+                Field(("-i", "--ip-file", "--ips", "--cleanup-ips"), "IP file (optional)", required=False),
+                Field(("-o", "--output", "--out"), "output file or folder (Enter = ANALYZE_<date>)", required=False)],
+    "decom": [RAW,
+              Field(("-i", "--ips", "--ip-file"), "retired IPs file"),
+              Field(("-o", "--output", "--out"), "output folder (Enter = DECOM_<date>)", required=False)],
+    "diagram": [RAW,
+                Field(("-i", "--ips"), "retired IPs file (optional)", required=False),
+                Field(("-o", "--output", "--out"), "output folder (Enter = GSLB_Topology)", required=False)],
 }
-def dict_commands() -> dict[str, str]:
-    return dict(COMMANDS)
-
-
 HELP_FLAGS = ("-h", "--help", "--version")
 
 
@@ -65,18 +80,28 @@ def choose_command() -> str | None:
             return None
         if choice.isdigit() and 1 <= int(choice) <= len(COMMANDS):
             return COMMANDS[int(choice) - 1][0]
-        if choice in dict(COMMANDS):
+        if choice in COMMAND_NAMES:
             return choice
         if choice:
             print(f"Pick a number from 1 to {len(COMMANDS)}, a command name, or q.")
 
 
-def _read(label: str, required: bool, width: int) -> str:
+def _read(field: Field) -> str:
     while True:
-        value = input(f"  {(label + ':').ljust(width)}").strip()
-        if value or not required:
+        if field.kind == "password":
+            value = getpass.getpass(f"{field.label}: ").strip()
+        else:
+            value = input(f"{field.label}: ").strip()
+        if field.kind == "choice":
+            if not value:
+                return field.default
+            if value in field.choices:
+                return value
+            print(f"Pick one of: {', '.join(field.choices)}.")
+            continue
+        if value or not field.required:
             return value
-        print("  This value is required.")
+        print("This value is required.")
 
 
 def complete(command: str, argv: list[str]) -> list[str]:
@@ -84,15 +109,12 @@ def complete(command: str, argv: list[str]) -> list[str]:
     if any(tok in HELP_FLAGS for tok in argv):
         return argv
     fields = [f for f in FIELDS.get(command, [])
-              if not (command == "diagram" and f[0] == RAW[0] and "--mock" in argv)]
-    if not fields:
-        return argv
-    width = max(len(label) for _, label, _ in fields) + 3
+              if not (command == "diagram" and f.aliases[0] == RAW.aliases[0] and "--mock" in argv)]
     extra: list[str] = []
-    for aliases, label, required in fields:
-        if _present(argv, aliases):
+    for field in fields:
+        if _present(argv, field.aliases):
             continue
-        value = _read(label, required, width)
+        value = _read(field)
         if value:
-            extra += [aliases[0], value]
+            extra += [field.aliases[0], value]
     return argv + extra
